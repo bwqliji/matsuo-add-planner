@@ -1,0 +1,19 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/
+.cloudflare/
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.cache/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
