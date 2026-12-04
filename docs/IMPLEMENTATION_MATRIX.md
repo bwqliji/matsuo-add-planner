@@ -34,6 +34,11 @@
 - Проверка Telegram webhook и доставки напоминаний на тестовом боте.
 - Завершение и проверка импорта IndexedDB на тестовой D1/R2; импорт материалов, ручных изменений календаря, отметок рассылки и настроек напоминаний уже реализован в UI.
 
+## Подготовка развёртывания
+- Есть ручной workflow `.github/workflows/deploy-test.yml` для изолированного test Worker, D1 и R2; production он не затрагивает.
+- Workflow применяет base schema и миграции 0002–0009, проверяет /api/health; Cron выключен по умолчанию.
+- Требуются Cloudflare API token, test D1 ID, test R2 bucket и APP_ORIGIN_TEST; Pages Service Binding API настраивается отдельно в тестовом Pages project.
+
 ## Состояние подключения
 
 - Worker не развёрнут.
