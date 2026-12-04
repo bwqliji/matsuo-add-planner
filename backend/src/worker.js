@@ -970,6 +970,97 @@ async function handle(request, env) {
   }
 
 
+
+  if (path === "/api/v1/workdays" && method === "GET") {
+    const auth = await requirePermission(request, env, "calendar.view", headers);
+    if (auth.response) return auth.response;
+    const from = url.searchParams.get("from") || "";
+    const to = url.searchParams.get("to") || "";
+    if (!validDate(from) || !validDate(to) || from > to) return error("VALIDATION_ERROR", "Укажите диапазон дат", 400, headers);
+    const rows = await env.DB.prepare(
+      "SELECT c.work_date AS date,c.status,c.closed_by AS closedBy,c.closed_at AS closedAt,c.reopened_by AS reopenedBy,c.reopened_at AS reopenedAt,c.reopen_reason AS reopenReason,c.report_json AS reportJson,c.version,cu.display_name AS closedByName,ru.display_name AS reopenedByName FROM workday_closures c LEFT JOIN users cu ON cu.id=c.closed_by LEFT JOIN users ru ON ru.id=c.reopened_by WHERE c.work_date BETWEEN ? AND ? ORDER BY c.work_date"
+    ).bind(from, to).all();
+    return response({ ok: true, workdays: (rows.results || []).map(row => ({ ...row, report: JSON.parse(row.reportJson || "{}") })) }, 200, headers);
+  }
+
+  const workdayActionMatch = path.match(/^\\/api\\/v1\\/workdays\\/(\\d{4}-\\d{2}-\\d{2})\\/(close|reopen)$/);
+  if (workdayActionMatch && method === "POST") {
+    const workDate = workdayActionMatch[1];
+    const action = workdayActionMatch[2];
+    if (!validDate(workDate)) return error("VALIDATION_ERROR", "Некорректная дата рабочего дня", 400, headers);
+    const permission = action === "close" ? "calendar.manage" : "archive.manage";
+    const auth = await requirePermission(request, env, permission, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request) || {};
+    const current = await env.DB.prepare("SELECT status,version FROM workday_closures WHERE work_date=?").bind(workDate).first();
+    if (action === "close") {
+      if (current?.status === "closed") return response({ ok: true, alreadyClosed: true, workDate }, 200, headers);
+      const report = await buildWorkdayReport(env, workDate);
+      const reportJson = JSON.stringify(report);
+      const result = await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO workday_closures(work_date,status,closed_by,report_json) VALUES(?,'closed',?,?) ON CONFLICT(work_date) DO UPDATE SET status='closed',closed_by=excluded.closed_by,closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),reopened_by=NULL,reopened_at=NULL,reopen_reason=NULL,report_json=excluded.report_json,version=workday_closures.version+1 WHERE workday_closures.status='reopened'"
+        ).bind(workDate, auth.user.id, reportJson),
+        env.DB.prepare("INSERT INTO workday_closure_events(id,work_date,event_type,actor_user_id,report_json) SELECT ?,?,'closed',?,? WHERE changes()=1")
+          .bind(id(), workDate, auth.user.id, reportJson),
+        env.DB.prepare("INSERT INTO daily_reports(id,work_date,report_json,created_by) SELECT ?,?,?,? WHERE changes()=1 ON CONFLICT(work_date) DO UPDATE SET report_json=excluded.report_json,created_by=excluded.created_by")
+          .bind(id(), workDate, reportJson, auth.user.id),
+        env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'workday.closed','workday',?,? WHERE changes()=1")
+          .bind(id(), auth.user.id, workDate, reportJson)
+      ]);
+      if (!result[0]?.meta?.changes) return response({ ok: true, alreadyClosed: true, workDate }, 200, headers);
+      return response({ ok: true, workDate, report }, 200, headers);
+    }
+    if (!current) return error("NOT_FOUND", "Рабочий день ещё не закрыт", 404, headers);
+    if (current.status === "reopened") return response({ ok: true, alreadyReopened: true, workDate, version: current.version }, 200, headers);
+    if (!Number.isInteger(body.expectedVersion) || body.expectedVersion !== current.version ||
+        typeof body.reason !== "string" || !body.reason.trim() || body.reason.trim().length > 500) {
+      return error("VALIDATION_ERROR", "Укажите актуальную версию и причину повторного открытия", 400, headers);
+    }
+    const result = await env.DB.batch([
+      env.DB.prepare("UPDATE workday_closures SET status='reopened',reopened_by=?,reopened_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),reopen_reason=?,version=version+1 WHERE work_date=? AND status='closed' AND version=?")
+        .bind(auth.user.id, body.reason.trim(), workDate, body.expectedVersion),
+      env.DB.prepare("INSERT INTO workday_closure_events(id,work_date,event_type,actor_user_id,reason,report_json) SELECT ?,?,'reopened',?,?,report_json FROM workday_closures WHERE work_date=? AND status='reopened' AND version=? AND changes()=1")
+        .bind(id(), workDate, auth.user.id, body.reason.trim(), workDate, body.expectedVersion + 1),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'workday.reopened','workday',?,? WHERE changes()=1")
+        .bind(id(), auth.user.id, workDate, JSON.stringify({ reason: body.reason.trim() }))
+    ]);
+    if (!result[0]?.meta?.changes) return error("VERSION_CONFLICT", "Рабочий день уже изменён. Обновите данные.", 409, headers);
+    return response({ ok: true, workDate, status: "reopened", version: body.expectedVersion + 1 }, 200, headers);
+  }
+
+  if (path.startsWith("/api/v1/statistics") && method === "GET") {
+    const auth = await requirePermission(request, env, "statistics.view", headers);
+    if (auth.response) return auth.response;
+    const month = url.searchParams.get("month") || "";
+    if (!/^\\d{4}-\\d{2}$/.test(month) || Number(month.slice(5,7)) < 1 || Number(month.slice(5,7)) > 12) {
+      return error("VALIDATION_ERROR", "Укажите месяц в формате YYYY-MM", 400, headers);
+    }
+    const from = month + "-01";
+    const to = new Date(Date.UTC(Number(month.slice(0,4)), Number(month.slice(5,7)), 0)).toISOString().slice(0,10);
+    const projects = await env.DB.prepare(
+      "SELECT p.id AS projectId,p.name AS project,s.status,COUNT(*) AS count FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.scheduled_date BETWEEN ? AND ? GROUP BY p.id,p.name,s.status ORDER BY p.name,s.status"
+    ).bind(from,to).all();
+    const users = await env.DB.prepare(
+      "SELECT u.id AS userId,u.display_name AS user,s.status,COUNT(*) AS count FROM schedule_items s JOIN users u ON u.id=s.assignee_id WHERE s.scheduled_date BETWEEN ? AND ? GROUP BY u.id,u.display_name,s.status ORDER BY u.display_name,s.status"
+    ).bind(from,to).all();
+    return response({ ok: true, month, from, to, byProject: projects.results || [], byUser: users.results || [] }, 200, headers);
+  }
+
+  if (path === "/api/v1/audit" && method === "GET") {
+    const auth = await requirePermission(request, env, "audit.view", headers);
+    if (auth.response) return auth.response;
+    const from = url.searchParams.get("from") || "";
+    const to = url.searchParams.get("to") || "";
+    if (!validDate(from) || !validDate(to) || from > to) return error("VALIDATION_ERROR", "Укажите диапазон дат", 400, headers);
+    const rows = await env.DB.prepare(
+      "SELECT a.id,a.action,a.entity_type AS entityType,a.entity_id AS entityId,a.details_json AS detailsJson,a.created_at AS createdAt,u.display_name AS actor FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id WHERE date(a.created_at) BETWEEN ? AND ? ORDER BY a.created_at DESC LIMIT 500"
+    ).bind(from,to).all();
+    return response({ ok: true, events: (rows.results || []).map(row => ({ ...row, details: JSON.parse(row.detailsJson || "{}") })) }, 200, headers);
+  }
+
   if (path === "/api/v1/users" && method === "GET") {
     const auth = await requirePermission(request, env, "users.manage", headers);
     if (auth.response) return auth.response;
