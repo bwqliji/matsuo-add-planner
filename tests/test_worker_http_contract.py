@@ -255,7 +255,7 @@ class WorkerHttpContractTests(unittest.TestCase):
     def test_backup_export_excludes_credentials_and_r2_binary_data(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn('path === "/api/v1/backup/export" && method === "GET"', source)
-        self.assertIn('"backup.manage"', source)
+        self.assertIn('"archive.manage"', source)
         self.assertIn("format: \"matsuo-add-planner-backup-v1\"", source)
         self.assertIn("Пароли, сессии, Telegram ID", source)
         self.assertIn("Бинарное содержимое объектов R2", source)
