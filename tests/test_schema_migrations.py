@@ -7,6 +7,7 @@ SCHEMA = ROOT / "backend" / "stage1-reference" / "schema.sql"
 MIGRATION_0002 = ROOT / "backend" / "migrations" / "0002_workday_files_history.sql"
 MIGRATION_0003 = ROOT / "backend" / "migrations" / "0003_login_rate_limits.sql"
 MIGRATION_0004 = ROOT / "backend" / "migrations" / "0004_reminder_preferences.sql"
+MIGRATION_0005 = ROOT / "backend" / "migrations" / "0005_grouped_daily_reminders.sql"
 
 RATE_LIMIT_UPSERT = """
 INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at)
@@ -35,6 +36,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.db.executescript(MIGRATION_0002.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0004.read_text(encoding="utf-8"))
+        self.db.executescript(MIGRATION_0005.read_text(encoding="utf-8"))
 
     def test_base_schema_and_seed_data(self):
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -45,7 +47,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.apply_all_migrations()
         self.apply_all_migrations()
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        for name in ("workday_closures", "workday_closure_events", "file_uploads", "schedule_item_history", "login_rate_limits", "user_reminder_preferences"):
+        for name in ("workday_closures", "workday_closure_events", "file_uploads", "schedule_item_history", "login_rate_limits", "user_reminder_preferences", "reminder_items"):
             self.assertIn(name, tables)
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
@@ -70,8 +72,8 @@ class SchemaMigrationTests(unittest.TestCase):
             ("reminder-user", "19:45", "Europe/Moscow"),
         )
         self.db.execute(
-            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status) VALUES(?,?,?,?,?)",
-            ("reminder-1", "reminder-user", "day_before", "2026-12-05T16:00:00.000Z", "pending"),
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+            ("reminder-1", "reminder-user", "ad_day", "2026-12-05T06:00:00.000Z", "pending", "2026-12-05"),
         )
         self.db.execute(
             "UPDATE reminders SET scheduled_at=?,status='pending' WHERE id=?",
@@ -90,6 +92,38 @@ class SchemaMigrationTests(unittest.TestCase):
             self.db.execute("SELECT COUNT(*) FROM reminder_snoozes WHERE reminder_id='reminder-1'").fetchone()[0],
             1,
         )
+
+    def test_daily_reminder_bundle_links_multiple_tasks_and_prevents_duplicates(self):
+        self.apply_all_migrations()
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("bundle-user", "bundle-user", "Bundle User", "hash", "salt"),
+        )
+        self.db.execute(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id) VALUES(?,?,?,?,?,?,?)",
+            ("bundle-task-1", "2026-12-10", "story", "matsuo-agency", "banner", "assigned", "bundle-user"),
+        )
+        self.db.execute(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id) VALUES(?,?,?,?,?,?,?)",
+            ("bundle-task-2", "2026-12-10", "feed", "matsuo-dispatch", "photo", "assigned", "bundle-user"),
+        )
+        self.db.execute(
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+            ("bundle-reminder", "bundle-user", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
+        )
+        self.db.executemany(
+            "INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES(?,?)",
+            [("bundle-reminder", "bundle-task-1"), ("bundle-reminder", "bundle-task-2")],
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM reminder_items WHERE reminder_id='bundle-reminder'").fetchone()[0],
+            2,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+                ("bundle-reminder-duplicate", "bundle-user", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
+            )
 
     def test_login_throttle_blocks_after_five_failed_attempts(self):
         self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
