@@ -983,7 +983,7 @@ async function handle(request, env) {
     return response({ ok: true, workdays: (rows.results || []).map(row => ({ ...row, report: JSON.parse(row.reportJson || "{}") })) }, 200, headers);
   }
 
-  const workdayActionMatch = path.match(/^\\/api\\/v1\\/workdays\\/(\\d{4}-\\d{2}-\\d{2})\\/(close|reopen)$/);
+  const workdayActionMatch = path.match(/^\/api\/v1\/workdays\/(\d{4}-\d{2}-\d{2})\/(close|reopen)$/);
   if (workdayActionMatch && method === "POST") {
     const workDate = workdayActionMatch[1];
     const action = workdayActionMatch[2];
@@ -1035,7 +1035,7 @@ async function handle(request, env) {
     const auth = await requirePermission(request, env, "statistics.view", headers);
     if (auth.response) return auth.response;
     const month = url.searchParams.get("month") || "";
-    if (!/^\\d{4}-\\d{2}$/.test(month) || Number(month.slice(5,7)) < 1 || Number(month.slice(5,7)) > 12) {
+    if (!/^\d{4}-\d{2}$/.test(month) || Number(month.slice(5,7)) < 1 || Number(month.slice(5,7)) > 12) {
       return error("VALIDATION_ERROR", "Укажите месяц в формате YYYY-MM", 400, headers);
     }
     const from = month + "-01";
