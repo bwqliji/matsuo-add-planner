@@ -1102,7 +1102,7 @@ async function handle(request, env) {
     if (auth.response) return auth.response;
     const csrfError = requireCsrf(request, auth.user, headers);
     if (csrfError) return csrfError;
-    const code = bytesToBase64(crypto.getRandomValues(new Uint8Array(24))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+    const code = bytesToBase64(crypto.getRandomValues(new Uint8Array(24))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
     const tokenHash = await digest(code);
     await env.DB.batch([
       env.DB.prepare("DELETE FROM telegram_link_tokens WHERE user_id=? AND used_at IS NULL").bind(auth.user.id),
