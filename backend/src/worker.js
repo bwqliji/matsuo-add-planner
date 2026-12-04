@@ -1275,6 +1275,22 @@ async function handle(request, env) {
   }
 
 
+
+  if (path === "/api/v1/archive" && method === "GET") {
+    const auth = await requirePermission(request, env, "archive.manage", headers);
+    if (auth.response) return auth.response;
+    const from = url.searchParams.get("from") || "";
+    const to = url.searchParams.get("to") || "";
+    const status = url.searchParams.get("status") || "all";
+    if (!validDate(from) || !validDate(to) || from > to || !["all","published","cancelled"].includes(status)) {
+      return error("VALIDATION_ERROR", "Проверьте диапазон дат и фильтр архива", 400, headers);
+    }
+    const rows = await env.DB.prepare(
+      "SELECT s.id,s.scheduled_date AS date,s.placement,p.name AS project,s.material_type AS materialType,s.status,u.display_name AS assignee,m.ad_text AS adText,f.original_name AS fileName,s.manually_confirmed AS manuallyConfirmed,s.updated_at AS updatedAt FROM schedule_items s JOIN projects p ON p.id=s.project_id LEFT JOIN users u ON u.id=s.assignee_id LEFT JOIN materials m ON m.id=s.material_id LEFT JOIN files f ON f.id=m.file_id WHERE s.scheduled_date BETWEEN ? AND ? AND s.status IN ('published','cancelled') AND (?='all' OR s.status=?) ORDER BY s.scheduled_date DESC,s.placement,s.slot_order LIMIT 1000"
+    ).bind(from,to,status,status).all();
+    return response({ ok: true, from, to, status, items: rows.results || [] }, 200, headers);
+  }
+
   if (path === "/api/v1/backup/export" && method === "GET") {
     const auth = await requirePermission(request, env, "archive.manage", headers);
     if (auth.response) return auth.response;
