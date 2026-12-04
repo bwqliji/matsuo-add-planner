@@ -596,6 +596,7 @@ async function handle(request, env) {
     const isImage = file.content_type.startsWith("image/"), isVideo = file.content_type.startsWith("video/");
     if ((placement === "feed" && !isImage) || (placement === "story" && materialType === "banner" && !isImage) ||
         (placement === "story" && materialType === "video" && !isVideo)) return error("FILE_FORMAT_MISMATCH", "Тип файла не соответствует выбранному формату размещения", 400, headers);
+    if (current.file_id && current.file_id !== fileId && !env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
     await env.DB.batch([
       env.DB.prepare("UPDATE materials SET scheduled_date=?,project_id=?,placement=?,material_type=?,ad_text=?,file_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
         .bind(date, projectId, placement, materialType, adText, fileId, materialId),
@@ -611,7 +612,6 @@ async function handle(request, env) {
       if (!usage?.count) {
         const oldFile = await env.DB.prepare("SELECT id,r2_key FROM files WHERE id=?").bind(current.file_id).first();
         if (oldFile) {
-          if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
           await env.FILES.delete(oldFile.r2_key);
           await env.DB.batch([
             env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE file_id=?").bind(current.file_id),
