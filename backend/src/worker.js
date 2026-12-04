@@ -283,6 +283,12 @@ async function closeWorkdayAutomatically(env, referenceTime = Date.now()) {
   return { closed: !!closure[0]?.meta?.changes, workDate: previousDate };
 }
 
+async function cleanupExpiredTelegramTokens(env) {
+  const result = await env.DB.prepare(
+    "DELETE FROM telegram_link_tokens WHERE expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') OR used_at IS NOT NULL"
+  ).run();
+  return result.meta?.changes || 0;
+}
 async function cleanupExpiredUploads(env) {
   const expired = await env.DB.prepare(
     "SELECT id,r2_key FROM file_uploads WHERE status='pending' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY expires_at LIMIT 100"
@@ -1466,9 +1472,10 @@ export default {
         generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
         cleanupExpiredUploads(env),
         closeWorkdayAutomatically(env, controller.scheduledTime || Date.now()),
-        deliverTelegramReminders(env)
+        deliverTelegramReminders(env),
+        cleanupExpiredTelegramTokens(env)
       ]);
-      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close", "telegram-reminder-delivery"];
+      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close", "telegram-reminder-delivery", "telegram-token-cleanup"];
       const failures = jobs.flatMap((job, index) => job.status === "rejected"
         ? [{ job: names[index], error: String(job.reason).slice(0, 300) }]
         : []);
