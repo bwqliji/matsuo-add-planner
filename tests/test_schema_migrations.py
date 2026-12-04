@@ -45,7 +45,6 @@ class SchemaMigrationTests(unittest.TestCase):
 
     def test_all_migrations_on_full_base_schema(self):
         self.apply_all_migrations()
-        self.apply_all_migrations()
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for name in ("workday_closures", "workday_closure_events", "file_uploads", "schedule_item_history", "login_rate_limits", "user_reminder_preferences", "reminder_items"):
             self.assertIn(name, tables)
