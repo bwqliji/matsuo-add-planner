@@ -68,6 +68,22 @@ class SchemaMigrationTests(unittest.TestCase):
         blocked = self.db.execute("SELECT blocked_until FROM login_rate_limits WHERE bucket_key=?", (key,)).fetchone()[0]
         self.assertIsNotNone(blocked, "Sixth attempt should start a 15-minute lockout")
 
+    def test_schedule_history_is_written_only_when_optimistic_update_succeeds(self):
+        self.db.executescript(MIGRATION_0002.read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,version) VALUES(?,?,?,?,?,1)",
+            ("slot-a", "2026-12-04", "story", "matsuo-agency", "banner"),
+        )
+        update_sql = "UPDATE schedule_items SET assignment_locked=1,version=version+1 WHERE id=? AND version=?"
+        history_sql = "INSERT INTO schedule_item_history(id,schedule_item_id,change_type) SELECT ?,?,'manual_update' WHERE changes()=1"
+        self.db.execute(update_sql, ("slot-a", 1))
+        self.db.execute(history_sql, ("history-1", "slot-a"))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM schedule_item_history").fetchone()[0], 1)
+        self.db.execute(update_sql, ("slot-a", 1))  # stale expectedVersion
+        self.db.execute(history_sql, ("history-stale", "slot-a"))
+        self.assertEqual(self.db.execute("SELECT version FROM schedule_items WHERE id='slot-a'").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM schedule_item_history").fetchone()[0], 1)
+
     def test_login_throttle_keeps_lockout_and_cleans_up_by_age(self):
         self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
         key = "test-hmac-bucket"
