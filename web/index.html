@@ -242,7 +242,7 @@ function renderSlots(place,el,slots,dateKey,done){
  const list=materials.filter(m=>m.date===dateKey&&m.placement===place);
  const name=place==='story'?'story':'feed';$('#'+name+'Count').textContent=`${slots.length} по плану · ${list.length} загружено`;
  let html='';
- slots.forEach((s,i)=>{const found=list.find(m=>m.project===s[0]&&m.kind===s[1]);html+=`<div class="slot ${place==='feed'?'feed':''}"><div class="slot-main"><div class="slot-project">${esc(s[0])}</div><div class="slot-type">${typeLabel(s[1])}</div><div class="slot-state">${found?'Файл прикреплён':'Материал ещё не загружен'}</div></div><div class="slot-buttons">${found?`<button class="mini" data-action="edit" data-id="${found.id}" ${done?'disabled':''}>Изменить</button>`:`<button class="mini" data-action="slotadd" data-project="${esc(s[0])}" data-placement="${place}" data-kind="${s[1]}" ${done?'disabled':''}>Прикрепить</button>`}<button class="mini" data-action="planedit" data-placement="${place}" data-index="${i}" ${done?'disabled':''}>План</button></div></div>`});
+ slots.forEach((s,i)=>{const found=list.find(m=>m.project===s[0]&&m.kind===s[1]),meta=serverSlotMeta[dateKey]?.[place]?.[i],statusLabels={planned:'Запланировано',assigned:'Отправлено',published:'Опубликовано',transferred:'Передано',cancelled:'Отменено'},statusText=meta?' · '+(statusLabels[meta.status]||meta.status):'',assignee=meta?.assigneeId?calendarUsers.find(user=>user.id===meta.assigneeId)?.displayName:'',assigneeText=assignee?' · '+esc(assignee):'';html+=`<div class="slot ${place==='feed'?'feed':''}"><div class="slot-main"><div class="slot-project">${esc(s[0])}</div><div class="slot-type">${typeLabel(s[1])}</div><div class="slot-state">${found?'Файл прикреплён':'Материал ещё не загружен'}${statusText}${assigneeText}</div></div><div class="slot-buttons">${found?`<button class="mini" data-action="edit" data-id="${found.id}" ${done?'disabled':''}>Изменить</button>`:`<button class="mini" data-action="slotadd" data-project="${esc(s[0])}" data-placement="${place}" data-kind="${s[1]}" ${done?'disabled':''}>Прикрепить</button>`}${meta?.status==='assigned'?`<button class="mini" data-task-action="publish" data-task-id="${esc(meta.id)}" data-version="${meta.version}">Опубликовано</button>`:''}<button class="mini" data-action="planedit" data-placement="${place}" data-index="${i}" ${done?'disabled':''}>План</button></div></div>`});
  list.filter(m=>!slots.some(s=>s[0]===m.project&&s[1]===m.kind)).forEach(m=>{html+=materialCard(m,done)});
  el.innerHTML=html||'<div class="empty">Нет назначений</div>';
 }
@@ -316,6 +316,15 @@ let pendingUndo=null;function closeConfirm(){$('#confirmModal').classList.remove
 $('#confirmClose').onclick=closeConfirm;$('#keepDone').onclick=closeConfirm;$('#confirmModal').addEventListener('click',e=>{if(e.target===$('#confirmModal'))closeConfirm()});
 $('#undoDone').onclick=async()=>{if(pendingUndo){delete completed[pendingUndo];await persist();if(pendingUndo===keyDate(selected))renderDetail();renderCalendar();toast('Отметка о рассылке отменена')}closeConfirm()};
 document.addEventListener('click',async e=>{
+ const taskButton=e.target.closest('[data-task-action]');
+ if(taskButton){
+  if(taskButton.dataset.taskAction==='publish'){
+   taskButton.disabled=true;
+   try{await apiRequest('/schedule-items/'+encodeURIComponent(taskButton.dataset.taskId)+'/status',{method:'POST',body:JSON.stringify({status:'published',expectedVersion:Number(taskButton.dataset.version)})});await loadServerCalendar();toast('Публикация подтверждена вручную')}
+   catch(error){taskButton.disabled=false;toast(error.message)}
+  }
+  return;
+ }
  const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action;
  if(action==='slotadd'){openModal(null,{date:keyDate(selected),project:b.dataset.project,placement:b.dataset.placement,kind:b.dataset.kind});return}
  if(action==='planedit'){openPlanEditor(b.dataset.placement,Number(b.dataset.index));return}
