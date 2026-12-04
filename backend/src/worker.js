@@ -1056,7 +1056,7 @@ async function handle(request, env) {
     const to = url.searchParams.get("to") || "";
     if (!validDate(from) || !validDate(to) || from > to) return error("VALIDATION_ERROR", "Укажите диапазон дат", 400, headers);
     const rows = await env.DB.prepare(
-      "SELECT a.id,a.action,a.entity_type AS entityType,a.entity_id AS entityId,a.details_json AS detailsJson,a.created_at AS createdAt,u.display_name AS actor FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id WHERE date(a.created_at) BETWEEN ? AND ? ORDER BY a.created_at DESC LIMIT 500"
+      "SELECT a.id,a.action,a.entity_type AS entityType,a.entity_id AS entityId,a.details_json AS detailsJson,a.created_at AS createdAt,u.display_name AS actor FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id WHERE date(a.created_at,'+3 hours') BETWEEN ? AND ? ORDER BY a.created_at DESC LIMIT 500"
     ).bind(from,to).all();
     return response({ ok: true, events: (rows.results || []).map(row => ({ ...row, details: JSON.parse(row.detailsJson || "{}") })) }, 200, headers);
   }
