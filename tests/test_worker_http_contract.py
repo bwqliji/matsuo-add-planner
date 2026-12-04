@@ -146,3 +146,14 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("apiRequest('/materials/'+encodeURIComponent(editing),{method:'DELETE'", frontend)
         self.assertIn("materials.filter(m=>!m.remote)", frontend)
 
+    def test_transfer_requires_recipient_acceptance_and_frontend_actions(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn('if (!can(auth.user, "calendar.manage") && !can(auth.user, "tasks.transfer"))', source)
+        self.assertIn("current.assignee_id !== auth.user.id", source)
+        self.assertIn("NOT_ASSIGNEE", source)
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn('data-task-action="transfer"', frontend)
+        self.assertIn('data-task-action="accept"', frontend)
+        self.assertIn("async function closeTransferModal", frontend)
+        self.assertIn("apiRequest('/schedule-items/'+encodeURIComponent(pendingTransfer.id)+'/transfer'", frontend)
+
