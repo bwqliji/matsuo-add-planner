@@ -111,3 +111,27 @@ Webhook принимает только запросы с точным заго�
 Миграция 0008 добавляет `slot_order` для сохранения порядка исходного 14-дневного шаблона. Применяйте её после 0007.
 
 Миграция 0009 добавляет серверную отметку «Рассылка сделана», не связанную с закрытием рабочего дня или статусом публикации.
+
+
+## Автоматизированный тестовый деплой из GitHub Actions
+
+Добавлен ручной workflow `.github/workflows/deploy-test.yml`. Он разворачивает отдельный Worker `matsuo-add-planner-api-test`, применяет базовую схему и миграции 0002–0009 к отдельной тестовой D1 и настраивает секреты. Production Worker и production D1 он не меняет.
+
+Перед первым запуском один раз создайте в Cloudflare:
+- тестовую D1 с именем `matsuo-add-planner-test` и скопируйте её Database ID;
+- отдельный R2 bucket с именем `matsuo-add-planner-files-test`;
+- отдельный тестовый Pages project/домен. Не используйте production Pages domain для тестовой привязки.
+
+В GitHub репозитории откройте **Settings → Secrets and variables → Actions** и добавьте Secrets:
+- `CLOUDFLARE_API_TOKEN` — API token с правами Workers Scripts:Edit, D1:Edit и R2 Storage:Edit;
+- `CLOUDFLARE_ACCOUNT_ID`;
+- `D1_TEST_DATABASE_ID`;
+- `BOOTSTRAP_SECRET` — случайная строка не короче 32 символов;
+- `RATE_LIMIT_SECRET` — отдельная случайная строка не короче 32 символов;
+- при готовности Telegram: `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET`.
+
+В разделе **Variables** добавьте `APP_ORIGIN_TEST` — точный HTTPS origin тестового Pages сайта без завершающего слеша.
+
+Запуск: **Actions → Deploy test Worker (manual) → Run workflow**. Первый запуск оставьте с `enable_cron=false`; включайте Cron только после проверки тестовой D1. После деплоя в настройках тестового Pages project добавьте Service Binding с именем `API`, направленный на Worker `matsuo-add-planner-api-test`. Это нужно только тестовому Pages project.
+
+Workflow не запускается автоматически и не разворачивает production. Не помещайте production D1 ID, production R2 bucket или production bot token в тестовые Secrets.
