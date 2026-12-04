@@ -136,6 +136,38 @@ async function clearLoginRateLimit(db, keys) {
   const placeholders = keys.map(() => "?").join(",");
   await db.prepare("DELETE FROM login_rate_limits WHERE bucket_key IN (" + placeholders + ")").bind(...keys).run();
 }
+
+const ROTATION_ANCHOR = "2026-12-01";
+const ROTATION_PROJECTS = {
+  "matsuo agency": "matsuo-agency",
+  "matsuo dispatch": "matsuo-dispatch",
+  "matsuo chat": "matsuo-chat",
+  "matsuo kf": "matsuo-kf"
+};
+// The 14-day template is kept in sync with web/index.html's original schedule.
+const ROTATION_TEMPLATE = [
+  [["story","matsuo-agency","banner"],["story","matsuo-dispatch","video"],["feed","matsuo-chat","adbanner"],["feed","matsuo-kf","adbanner"]],
+  [["story","matsuo-chat","banner"],["story","matsuo-kf","video"],["feed","matsuo-agency","adbanner"],["feed","matsuo-dispatch","adbanner"]],
+  [["story","matsuo-agency","video"],["story","matsuo-chat","banner"],["feed","matsuo-dispatch","adbanner"],["feed","matsuo-kf","adbanner"]],
+  [["story","matsuo-dispatch","video"],["story","matsuo-kf","banner"],["feed","matsuo-agency","photo"],["feed","matsuo-chat","photo"]],
+  [["story","matsuo-agency","video"],["story","matsuo-kf","banner"],["feed","matsuo-dispatch","adbanner"],["feed","matsuo-chat","adbanner"]],
+  [["story","matsuo-dispatch","banner"],["story","matsuo-chat","video"],["feed","matsuo-agency","adbanner"],["feed","matsuo-kf","adbanner"]],
+  [["story","matsuo-agency","banner"],["story","matsuo-dispatch","video"],["feed","matsuo-chat","photo"],["feed","matsuo-kf","photo"]],
+  [["story","matsuo-chat","banner"],["story","matsuo-kf","video"],["feed","matsuo-agency","adbanner"],["feed","matsuo-dispatch","adbanner"]],
+  [["story","matsuo-agency","video"],["story","matsuo-dispatch","banner"],["feed","matsuo-chat","adbanner"],["feed","matsuo-kf","adbanner"]],
+  [["story","matsuo-dispatch","video"],["story","matsuo-kf","banner"],["feed","matsuo-agency","adbanner"],["feed","matsuo-chat","adbanner"]],
+  [["story","matsuo-agency","banner"],["story","matsuo-chat","video"],["feed","matsuo-dispatch","photo"],["feed","matsuo-kf","photo"]],
+  [["story","matsuo-dispatch","banner"],["story","matsuo-chat","video"],["feed","matsuo-agency","adbanner"],["feed","matsuo-kf","adbanner"]],
+  [["story","matsuo-agency","video"],["story","matsuo-kf","banner"],["feed","matsuo-dispatch","adbanner"],["feed","matsuo-chat","adbanner"]],
+  [["story","matsuo-chat","banner"],["story","matsuo-kf","video"],["feed","matsuo-agency","photo"],["feed","matsuo-dispatch","photo"]]
+];
+function rotationDayIndex(date) {
+  const day = Date.parse(date + "T00:00:00Z");
+  const anchor = Date.parse(ROTATION_ANCHOR + "T00:00:00Z");
+  const offset = Math.floor((day - anchor) / 86400000);
+  return ((offset % ROTATION_TEMPLATE.length) + ROTATION_TEMPLATE.length) % ROTATION_TEMPLATE.length;
+}
+
 async function generateDailyReminderBundles(env, referenceTime = Date.now()) {
   const now = new Date(referenceTime);
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -592,6 +624,46 @@ async function handle(request, env) {
     }
     return response({ ok: true, item: { id: itemId, status: body.status, manuallyConfirmed: !!confirmed, version: body.expectedVersion + 1 } }, 200, headers);
   }
+
+  if (path === "/api/v1/calendar/generate" && method === "POST") {
+    const auth = await requirePermission(request, env, "calendar.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request);
+    if (!body || !validDate(body.from) || !validDate(body.to) || body.from > body.to) {
+      return error("VALIDATION_ERROR", "Укажите корректные даты from и to в формате YYYY-MM-DD", 400, headers);
+    }
+    const span = (Date.parse(body.to + "T00:00:00Z") - Date.parse(body.from + "T00:00:00Z")) / 86400000;
+    if (span > 92) return error("RANGE_TOO_LARGE", "За один запуск можно обработать не более 93 календарных дней", 400, headers);
+    const monthKeys = new Set();
+    for (let cursor = Date.parse(body.from + "T00:00:00Z"); cursor <= Date.parse(body.to + "T00:00:00Z"); cursor += 86400000) {
+      monthKeys.add(new Date(cursor).toISOString().slice(0, 7));
+    }
+    await env.DB.batch([...monthKeys].map(monthKey =>
+      env.DB.prepare("INSERT OR IGNORE INTO calendars(id,month_key,status,created_by) VALUES(?,?,'active',?)")
+        .bind(id(), monthKey, auth.user.id)
+    ));
+    const statements = [];
+    for (let cursor = Date.parse(body.from + "T00:00:00Z"); cursor <= Date.parse(body.to + "T00:00:00Z"); cursor += 86400000) {
+      const date = new Date(cursor).toISOString().slice(0, 10);
+      const monthKey = date.slice(0, 7);
+      const plan = ROTATION_TEMPLATE[rotationDayIndex(date)];
+      for (const [placement, projectId, materialType] of plan) {
+        statements.push(env.DB.prepare(
+          "INSERT OR IGNORE INTO schedule_items(id,calendar_id,scheduled_date,placement,project_id,material_type,status,created_by) " +
+          "SELECT ?,c.id,?,?,?,?, 'planned',? FROM calendars c WHERE c.month_key=?"
+        ).bind(id(), date, placement, projectId, materialType, auth.user.id, monthKey));
+      }
+    }
+    statements.push(env.DB.prepare(
+      "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'calendar.generate','calendar',NULL,?)"
+    ).bind(id(), auth.user.id, JSON.stringify({ from: body.from, to: body.to, cycleAnchor: ROTATION_ANCHOR })));
+    const results = await env.DB.batch(statements);
+    const created = results.slice(0, -1).reduce((sum, result) => sum + (result.meta?.changes || 0), 0);
+    return response({ ok: true, from: body.from, to: body.to, created, slotsPerDay: 4, cycleAnchor: ROTATION_ANCHOR }, 200, headers);
+  }
+
   if (path === "/api/v1/calendar" && method === "GET") {
     const auth = await requirePermission(request, env, "calendar.view", headers);
     if (auth.response) return auth.response;
