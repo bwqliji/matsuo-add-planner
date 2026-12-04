@@ -391,7 +391,7 @@ async function handle(request, env) {
     }
     return response({ ok: true, item: { id: itemId, ...newValues } }, 200, headers);
   }
-  const statusMatch = path.match(/^\\/api\\/v1\\/schedule-items\\/([^/]+)\\/status$/);
+  const statusMatch = path.match(/^\/api\/v1\/schedule-items\/([^/]+)\/status$/);
   if (statusMatch && method === "POST") {
     const body = await readJson(request);
     if (!body || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 1 ||
