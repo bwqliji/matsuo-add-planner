@@ -1281,7 +1281,7 @@ async function handle(request, env) {
     const queries = {
       projects: "SELECT id,name,is_active AS isActive,created_at AS createdAt FROM projects ORDER BY id",
       users: "SELECT id,username,display_name AS displayName,is_active AS isActive,created_at AS createdAt,updated_at AS updatedAt FROM users ORDER BY username",
-      roles: "SELECT id,name,description FROM roles ORDER BY id",
+      roles: "SELECT id,name,is_system AS isSystem,created_at AS createdAt FROM roles ORDER BY id",
       permissions: "SELECT id,description FROM permissions ORDER BY id",
       userRoles: "SELECT user_id AS userId,role_id AS roleId FROM user_roles ORDER BY user_id,role_id",
       rolePermissions: "SELECT role_id AS roleId,permission_id AS permissionId FROM role_permissions ORDER BY role_id,permission_id",
