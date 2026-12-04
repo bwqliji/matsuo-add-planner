@@ -228,4 +228,5 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("status='cancelled',bundle_date=NULL,sent_at=NULL", source)
         self.assertIn("DELETE FROM reminder_items WHERE reminder_id IN", source)
         self.assertIn("JOIN user_reminder_preferences pref ON pref.user_id=r.user_id AND pref.enabled=1", source)
+        self.assertIn("UPDATE reminders SET sent_at=NULL WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed') AND changes()=1", source)
 
