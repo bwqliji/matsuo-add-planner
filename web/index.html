@@ -114,7 +114,7 @@
   </div>
  </div>
  <div class="reminder-center">
-  <div class="reminder-center-head"><strong>Центр напоминаний</strong><span class="reminder-state" id="reminderCenterState">Требуется вход</span></div>
+  <div class="reminder-center-head"><strong>Центр напоминаний</strong><div><span class="reminder-state" id="reminderCenterState">Требуется вход</span> <button id="refreshReminders" type="button">Обновить</button></div></div>
   <div class="reminder-list" id="reminderList"><div class="reminder-empty">После входа здесь появятся напоминания по вашим рекламным задачам.</div></div>
  </div>
 </section>
@@ -366,6 +366,12 @@ $('#saveReminderSettings').addEventListener('click',async()=>{
  }else{toast('Войдите в аккаунт, чтобы сохранить настройки на сервере');return}
  await persist();renderReminderSettings();
 });
+$('#refreshReminders').addEventListener('click',async()=>{
+ if(!authUser)return;
+ try{await loadReminderData();toast('Напоминания обновлены')}
+ catch(error){toast(error.message)}
+});
+setInterval(async()=>{if(authUser&&!document.hidden){try{const result=await apiRequest('/reminders');renderReminderCenter(result.reminders||[])}catch(error){$('#reminderCenterState').textContent='Нет связи с сервером'}}},60000);
 $('#reminderList').addEventListener('click',async event=>{
  const button=event.target.closest('[data-reminder-action]');if(!button)return;
  button.disabled=true;
