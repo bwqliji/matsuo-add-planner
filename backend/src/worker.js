@@ -1279,7 +1279,7 @@ async function handle(request, env) {
     const auth = await requirePermission(request, env, "archive.manage", headers);
     if (auth.response) return auth.response;
     const queries = {
-      projects: "SELECT id,name,is_active AS isActive,created_at AS createdAt FROM projects ORDER BY id",
+      projects: "SELECT id,name,short_code AS shortCode,is_active AS isActive,settings_json AS settingsJson FROM projects ORDER BY id",
       users: "SELECT id,username,display_name AS displayName,is_active AS isActive,created_at AS createdAt,updated_at AS updatedAt FROM users ORDER BY username",
       roles: "SELECT id,name,is_system AS isSystem,created_at AS createdAt FROM roles ORDER BY id",
       permissions: "SELECT id,description FROM permissions ORDER BY id",
