@@ -453,10 +453,19 @@ async function handle(request, env) {
     const updateSql = "UPDATE schedule_items SET " + assignments.join(",") + " WHERE id=? AND version=?";
     const historySql = "INSERT INTO schedule_item_history(id,schedule_item_id,actor_user_id,change_type,old_values_json,new_values_json,reason) SELECT ?,?,?, 'manual_update',?,?,? WHERE changes()=1";
     const auditSql = "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'schedule.manual_update','schedule_item',?,? WHERE changes()=1";
+    const reminderCleanup = hasAssignee && assigneeId !== current.assignee_id ? [
+      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed') AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND assignee_id IS ?)")
+        .bind(itemId, itemId, body.expectedVersion + 1, assigneeId),
+      env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=? AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND assignee_id IS ?)")
+        .bind(itemId, itemId, body.expectedVersion + 1, assigneeId),
+      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id) AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND assignee_id IS ?)")
+        .bind(itemId, body.expectedVersion + 1, assigneeId)
+    ] : [];
     const batch = await env.DB.batch([
       env.DB.prepare(updateSql).bind(...values, itemId, body.expectedVersion),
       env.DB.prepare(historySql).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason || null),
-      env.DB.prepare(auditSql).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason || null }))
+      env.DB.prepare(auditSql).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason || null })),
+      ...reminderCleanup
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
       return error("VERSION_CONFLICT", "Запись уже изменена другим пользователем. Обновите календарь.", 409, headers);
@@ -509,9 +518,9 @@ async function handle(request, env) {
       env.DB.prepare(statusInsert).bind(id(), itemId, current.status, auth.user.id, body.reason.trim()),
       env.DB.prepare(historyInsert).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason.trim()),
       env.DB.prepare(auditInsert).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason.trim() })),
-      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed')").bind(itemId),
-      env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=?").bind(itemId),
-      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)")
+      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed') AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND assignee_id=? AND status='transferred')").bind(itemId, itemId, body.expectedVersion + 1, recipient.id),
+      env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=? AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND assignee_id=? AND status='transferred')").bind(itemId, itemId, body.expectedVersion + 1, recipient.id),
+      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id) AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND assignee_id=? AND status='transferred')").bind(itemId, body.expectedVersion + 1, recipient.id)
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
       return error("VERSION_CONFLICT", "Задача уже изменена другим пользователем. Обновите календарь.", 409, headers);
@@ -565,17 +574,18 @@ async function handle(request, env) {
       env.DB.prepare(updateSql).bind(body.status, confirmed, itemId, body.expectedVersion),
       env.DB.prepare(statusSql).bind(id(), itemId, oldStatus, body.status, auth.user.id, body.reason?.trim() || null),
       env.DB.prepare(historySql).bind(id(), itemId, auth.user.id, JSON.stringify({ status: oldStatus, manuallyConfirmed: !!current.manually_confirmed }), JSON.stringify({ status: body.status, manuallyConfirmed: !!confirmed }), body.reason?.trim() || null),
-      env.DB.prepare(auditSql).bind(id(), auth.user.id, "schedule.status_change", itemId, JSON.stringify({ oldStatus, newStatus: body.status, reason: body.reason?.trim() || null }))
+      env.DB.prepare(auditSql).bind(id(), auth.user.id, "schedule.status_change", itemId, JSON.stringify({ oldStatus, newStatus: body.status, reason: body.reason?.trim() || null })),
+      ...(["published", "cancelled"].includes(body.status) ? [
+        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed') AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND status IN ('published','cancelled'))")
+          .bind(itemId, itemId, body.expectedVersion + 1),
+        env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=? AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND status IN ('published','cancelled'))")
+          .bind(itemId, itemId, body.expectedVersion + 1),
+        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id) AND EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND status IN ('published','cancelled'))")
+          .bind(itemId, body.expectedVersion + 1)
+      ] : [])
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
       return error("VERSION_CONFLICT", "Задача уже изменена. Обновите календарь.", 409, headers);
-    }
-    if (["published", "cancelled"].includes(body.status)) {
-      await env.DB.batch([
-        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed')").bind(itemId),
-        env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=?").bind(itemId),
-        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)")
-      ]);
     }
     return response({ ok: true, item: { id: itemId, status: body.status, manuallyConfirmed: !!confirmed, version: body.expectedVersion + 1 } }, 200, headers);
   }
