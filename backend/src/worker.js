@@ -1276,7 +1276,7 @@ async function handle(request, env) {
 
 
   if (path === "/api/v1/backup/export" && method === "GET") {
-    const auth = await requirePermission(request, env, "backup.manage", headers);
+    const auth = await requirePermission(request, env, "archive.manage", headers);
     if (auth.response) return auth.response;
     const queries = {
       projects: "SELECT id,name,is_active AS isActive,created_at AS createdAt FROM projects ORDER BY id",
