@@ -64,8 +64,11 @@
 | POST | `/api/v1/calendar/generate` | Идемпотентно создать недостающие слоты по 14-дневному циклу | `calendar.manage` |
 | PATCH | `/api/v1/schedule-items/{id}` | Изменить проект/формат/ответственного; ручное изменение блокирует ротацию | `calendar.manage` |
 | POST | `/api/v1/schedule-items/{id}/transfer` | Передать задачу другому участнику с причиной и историей | `tasks.transfer` |
-| PATCH | `/api/v1/schedule-items/{id}/status` | Изменить рабочий статус с проверкой допустимого перехода | `tasks.update_status` |
-| POST | `/api/v1/schedule-items/{id}/confirm-publication` | Человеческое подтверждение публикации | `tasks.confirm_publish` |
+| PATCH | `/api/v1/schedule-items/{id}/status` | Перевести задачу из «Запланировано» в «Отправлено» или отменить с причиной | `tasks.update_status` |
+| POST | `/api/v1/schedule-items/{id}/confirm-publication` | Только ручное подтверждение «Опубликовано» | `tasks.confirm_publish` |
+| GET | `/api/v1/reminders` | Внутренние напоминания текущего пользователя | авторизованный |
+
+Рабочие статусы намеренно сокращены до трёх: `planned` («Запланировано»), `assigned` («Отправлено») и `published` («Опубликовано»). `transferred` и `cancelled` — отдельные служебные состояния. Просрочка вычисляется как индикатор, а не отдельный статус. Допустимые переходы и напоминания описаны в [STATUS_AND_REMINDERS.md](STATUS_AND_REMINDERS.md). Публикация устанавливается только отдельным ручным подтверждением, не обычным PATCH.
 
 Запрос генерации принимает диапазон дат. Генератор создаёт только отсутствующие слоты и никогда не меняет записи с `assignment_locked=1` или `manually_confirmed=1`. Конфликт уникального слота обрабатывается как уже существующая запись, а не как повод перезаписать её.
 
