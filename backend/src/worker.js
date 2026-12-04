@@ -391,6 +391,64 @@ async function handle(request, env) {
     }
     return response({ ok: true, item: { id: itemId, ...newValues } }, 200, headers);
   }
+  const statusMatch = path.match(/^\\/api\\/v1\\/schedule-items\\/([^/]+)\\/status$/);
+  if (statusMatch && method === "POST") {
+    const body = await readJson(request);
+    if (!body || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 1 ||
+        !["assigned", "published", "cancelled"].includes(body.status)) {
+      return error("VALIDATION_ERROR", "Укажите допустимое действие и ожидаемую версию записи", 400, headers);
+    }
+    const permission = body.status === "published" ? "tasks.confirm_publish" : "tasks.update_status";
+    const auth = await requirePermission(request, env, permission, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    if (body.reason !== undefined && (typeof body.reason !== "string" || body.reason.trim().length > 500)) {
+      return error("VALIDATION_ERROR", "Причина не должна превышать 500 символов", 400, headers);
+    }
+    const itemId = decodeURIComponent(statusMatch[1]);
+    const current = await env.DB.prepare("SELECT id,status,assignee_id,version,manually_confirmed FROM schedule_items WHERE id=?")
+      .bind(itemId).first();
+    if (!current) return error("NOT_FOUND", "Задача не найдена", 404, headers);
+    if (current.version !== body.expectedVersion) {
+      return error("VERSION_CONFLICT", "Задача уже изменена. Обновите календарь.", 409, headers);
+    }
+    const allowed = (current.status === "planned" && ["assigned", "cancelled"].includes(body.status)) ||
+      (current.status === "transferred" && ["assigned", "cancelled"].includes(body.status)) ||
+      (current.status === "assigned" && ["published", "cancelled"].includes(body.status));
+    if (!allowed) {
+      return error("INVALID_STATUS_TRANSITION", "Такой переход статуса не разрешён", 409, headers);
+    }
+    if (body.status === "assigned" && !current.assignee_id) {
+      return error("ASSIGNEE_REQUIRED", "Сначала назначьте ответственного", 409, headers);
+    }
+    if (body.status === "published" && current.manually_confirmed) {
+      return error("ALREADY_PUBLISHED", "Публикация уже подтверждена", 409, headers);
+    }
+    if (body.status === "cancelled" && !body.reason?.trim()) {
+      return error("REASON_REQUIRED", "Для отмены укажите причину", 400, headers);
+    }
+    const oldStatus = current.status;
+    const confirmed = body.status === "published" ? 1 : 0;
+    const updateSql = "UPDATE schedule_items SET status=?,manually_confirmed=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND version=?";
+    const statusSql = "INSERT INTO task_status_history(id,schedule_item_id,old_status,new_status,changed_by,note) SELECT ?,?,?,?,?,? WHERE changes()=1";
+    const historySql = "INSERT INTO schedule_item_history(id,schedule_item_id,actor_user_id,change_type,old_values_json,new_values_json,reason) SELECT ?,?,?, 'status_change',?,?,? WHERE changes()=1";
+    const auditSql = "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,'schedule_item',?,? WHERE changes()=1";
+    const batch = await env.DB.batch([
+      env.DB.prepare(updateSql).bind(body.status, confirmed, itemId, body.expectedVersion),
+      env.DB.prepare(statusSql).bind(id(), itemId, oldStatus, body.status, auth.user.id, body.reason?.trim() || null),
+      env.DB.prepare(historySql).bind(id(), itemId, auth.user.id, JSON.stringify({ status: oldStatus, manuallyConfirmed: !!current.manually_confirmed }), JSON.stringify({ status: body.status, manuallyConfirmed: !!confirmed }), body.reason?.trim() || null),
+      env.DB.prepare(auditSql).bind(id(), auth.user.id, "schedule.status_change", itemId, JSON.stringify({ oldStatus, newStatus: body.status, reason: body.reason?.trim() || null }))
+    ]);
+    if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
+      return error("VERSION_CONFLICT", "Задача уже изменена. Обновите календарь.", 409, headers);
+    }
+    if (["published", "cancelled"].includes(body.status)) {
+      await env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed')")
+        .bind(itemId).run();
+    }
+    return response({ ok: true, item: { id: itemId, status: body.status, manuallyConfirmed: !!confirmed, version: body.expectedVersion + 1 } }, 200, headers);
+  }
   if (path === "/api/v1/calendar" && method === "GET") {
     const auth = await requirePermission(request, env, "calendar.view", headers);
     if (auth.response) return auth.response;
