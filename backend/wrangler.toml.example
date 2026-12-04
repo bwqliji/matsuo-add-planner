@@ -1,6 +1,6 @@
 # TEMPLATE ONLY — do not deploy before replacing the D1 ID and reviewing settings.
 name = "matsuo-add-planner-api-test"
-main = "backend/src/worker.js"
+main = "src/worker.js"
 compatibility_date = "2026-12-04"
 
 [[d1_databases]]
