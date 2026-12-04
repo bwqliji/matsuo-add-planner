@@ -168,6 +168,20 @@ function rotationDayIndex(date) {
   return ((offset % ROTATION_TEMPLATE.length) + ROTATION_TEMPLATE.length) % ROTATION_TEMPLATE.length;
 }
 
+async function cleanupExpiredUploads(env) {
+  const expired = await env.DB.prepare(
+    "SELECT id,r2_key FROM file_uploads WHERE status='pending' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY expires_at LIMIT 100"
+  ).all();
+  const rows = expired.results || [];
+  if (env.FILES) await Promise.all(rows.map(row => env.FILES.delete(row.r2_key)));
+  if (rows.length) {
+    await env.DB.batch(rows.map(row => env.DB.prepare(
+      "UPDATE file_uploads SET status='failed',failure_code='EXPIRED' WHERE id=? AND status='pending'"
+    ).bind(row.id)));
+  }
+  return rows.length;
+}
+
 async function generateDailyReminderBundles(env, referenceTime = Date.now()) {
   const now = new Date(referenceTime);
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -933,9 +947,10 @@ export default {
     ctx.waitUntil((async () => {
       const jobs = await Promise.allSettled([
         env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
-        generateDailyReminderBundles(env, controller.scheduledTime || Date.now())
+        generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
+        cleanupExpiredUploads(env)
       ]);
-      const names = ["login-rate-limit-cleanup", "daily-reminder-generation"];
+      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup"];
       const failures = jobs.flatMap((job, index) => job.status === "rejected"
         ? [{ job: names[index], error: String(job.reason).slice(0, 300) }]
         : []);
