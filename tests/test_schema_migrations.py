@@ -60,6 +60,24 @@ class SchemaMigrationTests(unittest.TestCase):
         }
         self.assertTrue(expected.issubset(actual))
 
+    def test_reminder_preference_time_rejects_out_of_range_hours(self):
+        self.apply_all_migrations()
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("clock-user", "clock-user", "Clock User", "hash", "salt"),
+        )
+        for invalid in ("24:00", "29:59", "12:60", "9:00", "ab:cd"):
+            with self.subTest(value=invalid):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.db.execute(
+                        "INSERT INTO user_reminder_preferences(user_id,reminder_time) VALUES(?,?)",
+                        ("clock-user", invalid),
+                    )
+        self.db.execute(
+            "INSERT INTO user_reminder_preferences(user_id,reminder_time) VALUES(?,?)",
+            ("clock-user", "23:59"),
+        )
+
     def test_reminder_preferences_and_snooze_are_persisted(self):
         self.apply_all_migrations()
         self.db.execute(
