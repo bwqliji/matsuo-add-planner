@@ -136,6 +136,44 @@ async function clearLoginRateLimit(db, keys) {
   const placeholders = keys.map(() => "?").join(",");
   await db.prepare("DELETE FROM login_rate_limits WHERE bucket_key IN (" + placeholders + ")").bind(...keys).run();
 }
+async function generateDailyReminderBundles(env, referenceTime = Date.now()) {
+  const now = new Date(referenceTime);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, part.value]));
+  const localDate = values.year + "-" + values.month + "-" + values.day;
+  const localTime = values.hour + ":" + values.minute;
+  const dueUsers = await env.DB.prepare(
+    "SELECT u.id,COALESCE(pref.reminder_time,'18:00') AS reminderTime FROM users u LEFT JOIN user_reminder_preferences pref ON pref.user_id=u.id WHERE u.is_active=1 AND COALESCE(pref.enabled,1)=1 AND COALESCE(pref.reminder_time,'18:00')<=? AND EXISTS (SELECT 1 FROM schedule_items s WHERE s.assignee_id=u.id AND s.scheduled_date=? AND s.status IN ('assigned','transferred'))"
+  ).bind(localTime, localDate).all();
+  const results = dueUsers.results || [];
+  for (const user of results) {
+    const tasks = await env.DB.prepare(
+      "SELECT id FROM schedule_items WHERE assignee_id=? AND scheduled_date=? AND status IN ('assigned','transferred') ORDER BY placement,project_id,material_type"
+    ).bind(user.id, localDate).all();
+    const taskIds = (tasks.results || []).map(task => task.id);
+    if (!taskIds.length) continue;
+    const [hour, minute] = user.reminderTime.split(":").map(Number);
+    const scheduledAt = new Date(Date.UTC(
+      Number(values.year), Number(values.month) - 1, Number(values.day), hour - 3, minute
+    )).toISOString();
+    const statements = [
+      env.DB.prepare("INSERT OR IGNORE INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,'ad_day',?,'pending',?)")
+        .bind(id(), user.id, scheduledAt, localDate)
+    ];
+    for (const taskId of taskIds) {
+      statements.push(
+        env.DB.prepare("INSERT OR IGNORE INTO reminder_items(reminder_id,schedule_item_id) SELECT id,? FROM reminders WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed')")
+          .bind(taskId, user.id, localDate)
+      );
+    }
+    await env.DB.batch(statements);
+  }
+  return { date: localDate, dueUsers: results.length };
+}
+
 async function handle(request, env) {
   if (!env.DB) return error("CONFIG_ERROR", "Не настроена база D1 с именем DB", 500);
   const url = new URL(request.url);
@@ -470,7 +508,10 @@ async function handle(request, env) {
       env.DB.prepare(transferInsert).bind(id(), itemId, current.assignee_id, recipient.id, auth.user.id, body.reason.trim()),
       env.DB.prepare(statusInsert).bind(id(), itemId, current.status, auth.user.id, body.reason.trim()),
       env.DB.prepare(historyInsert).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason.trim()),
-      env.DB.prepare(auditInsert).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason.trim() }))
+      env.DB.prepare(auditInsert).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason.trim() })),
+      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed')").bind(itemId),
+      env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=?").bind(itemId),
+      env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)")
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
       return error("VERSION_CONFLICT", "Задача уже изменена другим пользователем. Обновите календарь.", 409, headers);
@@ -560,6 +601,7 @@ export default {
   async scheduled(controller, env, ctx) {
     if (env.DB) ctx.waitUntil(Promise.all([
       env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
+      generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
       env.DB.prepare("INSERT INTO backup_log(id,backup_type,status,details_json) VALUES(?, 'cron-heartbeat','ok',?)")
         .bind(id(), JSON.stringify({ cron: controller.cron, scheduledTime: controller.scheduledTime })).run()
     ]));
