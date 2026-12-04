@@ -19,3 +19,7 @@ COOKIE_SAMESITE = "Lax"
 # Keep BOOTSTRAP_SECRET and RATE_LIMIT_SECRET out of this file.
 # Add them only as encrypted Worker Secrets in Cloudflare Dashboard.
 # Do not enable Cron until migrations and reminder generation pass on test D1.
+
+[triggers]
+# Minute cadence is required for per-user reminder times and the 06:00 Moscow workday close.
+crons = ["* * * * *"]
