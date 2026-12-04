@@ -202,7 +202,22 @@ async function cleanupExpiredUploads(env) {
       "UPDATE file_uploads SET status='failed',failure_code='EXPIRED' WHERE id=? AND status='pending'"
     ).bind(row.id)));
   }
-  return rows.length;
+  let unusedCount = 0;
+  if (env.FILES) {
+    const unused = await env.DB.prepare(
+      "SELECT fu.id,fu.file_id,f.r2_key FROM file_uploads fu JOIN files f ON f.id=fu.file_id LEFT JOIN materials m ON m.file_id=f.id WHERE fu.status='uploaded' AND fu.created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') AND m.id IS NULL LIMIT 100"
+    ).all();
+    const unusedRows = unused.results || [];
+    await Promise.all(unusedRows.map(row => env.FILES.delete(row.r2_key)));
+    if (unusedRows.length) {
+      await env.DB.batch(unusedRows.flatMap(row => [
+        env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE id=? AND status='uploaded'").bind(row.id),
+        env.DB.prepare("DELETE FROM files WHERE id=?").bind(row.file_id)
+      ]));
+    }
+    unusedCount = unusedRows.length;
+  }
+  return rows.length + unusedCount;
 }
 
 async function generateDailyReminderBundles(env, referenceTime = Date.now()) {
