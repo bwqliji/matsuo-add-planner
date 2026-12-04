@@ -65,13 +65,11 @@ class WorkerHttpContractTests(unittest.TestCase):
                 worker_days.append(entries)
         frontend_days = []
         for line in frontend_block.group(1).splitlines():
-            match = re.search(r"story:\[(.*?)\],feed:\[(.*?)\]", line)
-            if not match:
+            pairs = re.findall(r"\['([^']+)','([^']+)'\]", line)
+            if len(pairs) != 4:
                 continue
-            entries = []
-            for placement, section in (("story", match.group(1)), ("feed", match.group(2))):
-                for project, kind in re.findall(r"\['([^']+)','([^']+)'\]", section):
-                    entries.append((placement, project_ids[project], kind))
+            entries = [("story", project_ids[project], kind) for project, kind in pairs[:2]]
+            entries += [("feed", project_ids[project], kind) for project, kind in pairs[2:]]
             frontend_days.append(entries)
         self.assertEqual(len(worker_days), 14)
         self.assertEqual(worker_days, frontend_days)
