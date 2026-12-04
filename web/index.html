@@ -215,7 +215,7 @@ function planFor(date){const k=keyDate(date);if(serverCalendar&&Object.prototype
 function typeLabel(kind){return ({banner:'Баннер',video:'Видео',adbanner:'Рекламный баннер',photo:'Свободное фото'})[kind]||kind}
 function kindOptions(placement){return placement==='story'?[['banner','Баннер'],['video','Видео']]:[['adbanner','Рекламный баннер'],['photo','Свободное фото']]}
 function openDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){resolve(null);return}const req=indexedDB.open('MatsuoAddPlanner',1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-async function persist(){const state={materials:materials.map(({fileUrl,...m})=>m),completed,overrides,reminderSettings};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
+async function persist(){const state={materials:materials.filter(m=>!m.remote).map(({fileUrl,...m})=>m),completed,overrides,reminderSettings};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
 async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{};reminderSettings=state.reminderSettings||{time:'18:00',enabled:true}}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
 function renderCalendar(){
  $('#monthTitle').textContent=monthNames[view.getMonth()]+' '+view.getFullYear();
@@ -312,7 +312,7 @@ $('#materialForm').addEventListener('submit',async e=>{
    if(old?.remote)await apiRequest('/materials/'+encodeURIComponent(old.id),{method:'PATCH',body:JSON.stringify(payload)});
    else await apiRequest('/materials',{method:'POST',body:JSON.stringify(payload)});
    materials=materials.filter(item=>item.id!==editing||item.remote);
-   selected=parseDate(date);await loadServerMaterials(date);closeModal();renderCalendar();renderDetail();toast('Материал сохранён на сервере');
+   selected=parseDate(date);await loadServerMaterials(date);await persist();closeModal();renderCalendar();renderDetail();toast('Материал сохранён на сервере');
   }catch(error){toast(error.message)}
   return;
  }
@@ -432,8 +432,8 @@ async function connectAccount(){
  let me;
  try{me=await apiRequest('/auth/me')}
  catch(error){
-  authUser=null;csrfToken='';apiReady=false;
-  renderReminderSettings();renderReminderCenter([]);
+  authUser=null;csrfToken='';apiReady=false;serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);
+  renderCalendar();renderReminderSettings();renderReminderCenter([]);
   $('#reminderSaveState').textContent='Войдите для синхронизации настроек. Если база ещё не настроена, здесь появится форма владельца.';
   $('#ownerSetup').hidden=true;
   try{
@@ -484,7 +484,7 @@ $('#loginForm').addEventListener('submit',async event=>{
  finally{button.disabled=false;button.textContent='Войти'}
 });
 $('#logoutButton').addEventListener('click',async()=>{
- try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};renderCalendar();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
+ try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);renderCalendar();renderDetail();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
  catch(error){toast(error.message)}
 });
 $('#reminderEnabled').addEventListener('change',()=>{$('#reminderTime').disabled=!$('#reminderEnabled').checked});
