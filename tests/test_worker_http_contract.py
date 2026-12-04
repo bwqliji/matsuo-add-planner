@@ -264,3 +264,13 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("backupExportButton", frontend)
         self.assertIn("apiRequest('/backup/export')", frontend)
 
+    def test_archive_api_and_dashboard_filter_are_present(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn('path === "/api/v1/archive" && method === "GET"', source)
+        self.assertIn('"archive.manage"', source)
+        self.assertIn("s.status IN ('published','cancelled')", source)
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("async function loadArchive()", frontend)
+        self.assertIn("apiRequest('/archive?from='", frontend)
+        self.assertIn('id="archiveSection"', frontend)
+
