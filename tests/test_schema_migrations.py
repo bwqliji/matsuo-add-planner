@@ -4,7 +4,22 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "backend" / "stage1-reference" / "schema.sql"
-MIGRATION = ROOT / "backend" / "migrations" / "0002_workday_files_history.sql"
+MIGRATION_0002 = ROOT / "backend" / "migrations" / "0002_workday_files_history.sql"
+MIGRATION_0003 = ROOT / "backend" / "migrations" / "0003_login_rate_limits.sql"
+
+RATE_LIMIT_UPSERT = """
+INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at)
+VALUES(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),1,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ON CONFLICT(bucket_key) DO UPDATE SET
+ attempts=CASE WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN 1 ELSE login_rate_limits.attempts+1 END,
+ window_started_at=CASE WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE login_rate_limits.window_started_at END,
+ blocked_until=CASE
+  WHEN login_rate_limits.blocked_until > strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN login_rate_limits.blocked_until
+  WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN NULL
+  WHEN login_rate_limits.attempts >= 5 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+15 minutes')
+  ELSE NULL END,
+ updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+"""
 
 class SchemaMigrationTests(unittest.TestCase):
     def setUp(self):
@@ -15,49 +30,56 @@ class SchemaMigrationTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
-    def test_base_schema_and_seed_data(self):
-        tables = {
-            row[0] for row in self.db.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            )
-        }
-        self.assertEqual(len(tables), 25)
-        projects = self.db.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
-        self.assertEqual(projects, 4)
+    def apply_all_migrations(self):
+        self.db.executescript(MIGRATION_0002.read_text(encoding="utf-8"))
+        self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
 
-    def test_migration_0002_on_full_base_schema(self):
-        sql = MIGRATION.read_text(encoding="utf-8")
-        self.db.executescript(sql)
-        self.db.executescript(sql)  # CREATE IF NOT EXISTS must be repeatable in test DB.
-        tables = {
-            row[0] for row in self.db.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            )
-        }
-        for name in (
-            "workday_closures",
-            "workday_closure_events",
-            "file_uploads",
-            "schedule_item_history",
-        ):
+    def test_base_schema_and_seed_data(self):
+        tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertEqual(len(tables), 25)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM projects").fetchone()[0], 4)
+
+    def test_all_migrations_on_full_base_schema(self):
+        self.apply_all_migrations()
+        self.apply_all_migrations()
+        tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for name in ("workday_closures", "workday_closure_events", "file_uploads", "schedule_item_history", "login_rate_limits"):
             self.assertIn(name, tables)
-        violations = self.db.execute("PRAGMA foreign_key_check").fetchall()
-        self.assertEqual(violations, [])
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_migration_foreign_key_targets_exist(self):
-        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.apply_all_migrations()
         expected = {"users", "files", "schedule_items", "workday_closures"}
         actual = {
             row[2]
-            for table in (
-                "workday_closures",
-                "workday_closure_events",
-                "file_uploads",
-                "schedule_item_history",
-            )
-            for row in self.db.execute(f"PRAGMA foreign_key_list({table})")
+            for table in ("workday_closures", "workday_closure_events", "file_uploads", "schedule_item_history")
+            for row in self.db.execute("PRAGMA foreign_key_list(" + table + ")")
         }
         self.assertTrue(expected.issubset(actual))
+
+    def test_login_throttle_blocks_after_five_failed_attempts(self):
+        self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
+        key = "test-hmac-bucket"
+        for attempt in range(5):
+            self.db.execute(RATE_LIMIT_UPSERT, (key,))
+            blocked = self.db.execute("SELECT blocked_until FROM login_rate_limits WHERE bucket_key=?", (key,)).fetchone()[0]
+            self.assertIsNone(blocked, "First five attempts should be evaluated without a lockout")
+        self.db.execute(RATE_LIMIT_UPSERT, (key,))
+        blocked = self.db.execute("SELECT blocked_until FROM login_rate_limits WHERE bucket_key=?", (key,)).fetchone()[0]
+        self.assertIsNotNone(blocked, "Sixth attempt should start a 15-minute lockout")
+
+    def test_login_throttle_keeps_lockout_and_cleans_up_by_age(self):
+        self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
+        key = "test-hmac-bucket"
+        for _ in range(6):
+            self.db.execute(RATE_LIMIT_UPSERT, (key,))
+        before = self.db.execute("SELECT blocked_until FROM login_rate_limits WHERE bucket_key=?", (key,)).fetchone()[0]
+        self.db.execute(RATE_LIMIT_UPSERT, (key,))
+        after = self.db.execute("SELECT blocked_until FROM login_rate_limits WHERE bucket_key=?", (key,)).fetchone()[0]
+        self.assertEqual(before, after)
+        self.db.execute("UPDATE login_rate_limits SET updated_at='2000-01-01T00:00:00.000Z' WHERE bucket_key=?", (key,))
+        self.db.execute("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM login_rate_limits").fetchone()[0], 0)
 
 if __name__ == "__main__":
     unittest.main()
