@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "backend" / "src" / "worker.js"
+FRONTEND = ROOT / "web" / "index.html"
 
 
 class WorkerHttpContractTests(unittest.TestCase):
@@ -48,3 +49,33 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("assignment_locked=1 OR locked.manually_confirmed=1", source)
         self.assertIn("INSERT OR IGNORE INTO schedule_items", source)
         self.assertNotIn('path === "/api/v1/files"', source)
+
+    def test_worker_rotation_matches_the_original_frontend_template(self):
+        worker = WORKER.read_text(encoding="utf-8")
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        worker_block = re.search(r"const ROTATION_TEMPLATE = \\[(.*?)\\n\\];", worker, re.S)
+        frontend_block = re.search(r"const schedule=\\[(.*?)\\n \\];", frontend, re.S)
+        self.assertIsNotNone(worker_block)
+        self.assertIsNotNone(frontend_block)
+        project_ids = {"matsuo agency": "matsuo-agency", "matsuo dispatch": "matsuo-dispatch", "matsuo chat": "matsuo-chat", "matsuo kf": "matsuo-kf"}
+        worker_days = []
+        for line in worker_block.group(1).splitlines():
+            entries = re.findall(r'\\["(story|feed)","([^"]+)","([^"]+)"\\]', line)
+            if entries:
+                worker_days.append(entries)
+        frontend_days = []
+        for line in frontend_block.group(1).splitlines():
+            match = re.search(r"story:\\[(.*?)\\],feed:\\[(.*?)\\]", line)
+            if not match:
+                continue
+            entries = []
+            for placement, section in (("story", match.group(1)), ("feed", match.group(2))):
+                for project, kind in re.findall(r"\\['([^']+)','([^']+)'\\]", section):
+                    entries.append((placement, project_ids[project], kind))
+            frontend_days.append(entries)
+        self.assertEqual(len(worker_days), 14)
+        self.assertEqual(worker_days, frontend_days)
+        for day in worker_days:
+            self.assertEqual(len(day), 4)
+            self.assertEqual(sum(1 for item in day if item[0] == "story"), 2)
+            self.assertEqual(sum(1 for item in day if item[0] == "feed"), 2)
