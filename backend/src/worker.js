@@ -1179,7 +1179,33 @@ async function handle(request, env) {
     const rows = await env.DB.prepare(
       "SELECT c.work_date AS date,c.status,c.closed_by AS closedBy,c.closed_at AS closedAt,c.reopened_by AS reopenedBy,c.reopened_at AS reopenedAt,c.reopen_reason AS reopenReason,c.report_json AS reportJson,c.version,cu.display_name AS closedByName,ru.display_name AS reopenedByName FROM workday_closures c LEFT JOIN users cu ON cu.id=c.closed_by LEFT JOIN users ru ON ru.id=c.reopened_by WHERE c.work_date BETWEEN ? AND ? ORDER BY c.work_date"
     ).bind(from, to).all();
-    return response({ ok: true, workdays: (rows.results || []).map(row => ({ ...row, report: JSON.parse(row.reportJson || "{}") })) }, 200, headers);
+    const marks = await env.DB.prepare("SELECT work_date AS date,marked_by AS markedBy,marked_at AS markedAt FROM workday_mailing_marks WHERE work_date BETWEEN ? AND ?")
+      .bind(from, to).all();
+    return response({ ok: true, workdays: (rows.results || []).map(row => ({ ...row, report: JSON.parse(row.reportJson || "{}") })), mailingMarks: marks.results || [] }, 200, headers);
+  }
+
+  const mailingMarkMatch = path.match(/^\/api\/v1\/workdays\/(\d{4}-\d{2}-\d{2})\/mailing-done$/);
+  if (mailingMarkMatch && (method === "POST" || method === "DELETE")) {
+    const workDate = mailingMarkMatch[1];
+    if (!validDate(workDate)) return error("VALIDATION_ERROR", "Некорректная дата", 400, headers);
+    const auth = await requirePermission(request, env, "calendar.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    if (method === "POST") {
+      const result = await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO workday_mailing_marks(work_date,marked_by) VALUES(?,?)").bind(workDate, auth.user.id),
+        env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'workday.mailing_done','workday',?,? WHERE changes()=1")
+          .bind(id(), auth.user.id, workDate, JSON.stringify({ workDate }))
+      ]);
+      return response({ ok: true, workDate, alreadyMarked: !result[0]?.meta?.changes }, 200, headers);
+    }
+    const result = await env.DB.batch([
+      env.DB.prepare("DELETE FROM workday_mailing_marks WHERE work_date=?").bind(workDate),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'workday.mailing_undone','workday',?,? WHERE changes()=1")
+        .bind(id(), auth.user.id, workDate, JSON.stringify({ workDate }))
+    ]);
+    return response({ ok: true, workDate, removed: !!result[0]?.meta?.changes }, 200, headers);
   }
 
   const workdayActionMatch = path.match(/^\/api\/v1\/workdays\/(\d{4}-\d{2}-\d{2})\/(close|reopen)$/);
