@@ -1065,10 +1065,8 @@ async function handle(request, env) {
             const account = await env.DB.batch([
               env.DB.prepare("UPDATE telegram_link_tokens SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')")
                 .bind(tokenHash),
-              env.DB.prepare("DELETE FROM telegram_accounts WHERE user_id=? AND telegram_id<>? AND EXISTS (SELECT 1 FROM telegram_link_tokens WHERE token_hash=? AND used_at IS NOT NULL)")
-                .bind(link.user_id, telegramId, tokenHash),
-              env.DB.prepare("INSERT INTO telegram_accounts(telegram_id,user_id,username,first_name) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM telegram_link_tokens WHERE token_hash=? AND used_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM telegram_accounts WHERE telegram_id=? AND user_id<>?)")
-                .bind(telegramId, link.user_id, message.from.username || null, message.from.first_name || null, tokenHash, telegramId, link.user_id),
+              env.DB.prepare("INSERT INTO telegram_accounts(telegram_id,user_id,username,first_name) SELECT ?,?,?,? WHERE changes()=1 ON CONFLICT(user_id) DO UPDATE SET telegram_id=excluded.telegram_id,username=excluded.username,first_name=excluded.first_name,linked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+                .bind(telegramId, link.user_id, message.from.username || null, message.from.first_name || null),
               env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'telegram.linked','user',?,? WHERE changes()=1")
                 .bind(id(), link.user_id, link.user_id, JSON.stringify({ telegramId }))
             ]);
