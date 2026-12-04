@@ -19,6 +19,8 @@
 - GET /api/v1/auth/me — профиль, роли, эффективные разрешения и новый CSRF-токен.
 - GET /api/v1/projects — проекты при наличии calendar.view.
 - GET /api/v1/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD — календарь при наличии calendar.view; диапазон ограничен 93 днями.
+- PATCH /api/v1/schedule-items/{id} — ручное изменение назначения при calendar.manage; обязательны CSRF и expectedVersion.
+- POST /api/v1/schedule-items/{id}/transfer — передача задачи с причиной, проверкой tasks.transfer и записью истории.
 
 ## Ограничения текущей версии
 
