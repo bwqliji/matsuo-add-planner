@@ -501,7 +501,7 @@ async function loadAudit(){
  }).join('')||'<div class="reminder-empty">За этот период событий нет.</div>';
 }
 async function loadReporting(){
- const canStats=hasPermission('statistics.view'),canAudit=hasPermission('audit.view'),canBackup=hasPermission('backup.manage');
+ const canStats=hasPermission('statistics.view'),canAudit=hasPermission('audit.view'),canBackup=hasPermission('archive.manage');
  $('#reportingPanel').hidden=!canStats&&!canAudit&&!canBackup;
  $('#backupExportButton').hidden=!canBackup;
  $('#statisticsControls').hidden=!canStats;$('#statisticsGrid').hidden=!canStats;
