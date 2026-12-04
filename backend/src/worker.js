@@ -163,13 +163,17 @@ async function handle(request, env) {
     }
     const password = await createPassword(body.password);
     const userId = id();
-    const inserted = await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,password_iterations) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM users)")
-      .bind(userId, body.username.trim(), body.displayName.trim(), password.hash, password.salt, PASSWORD_ITERATIONS).run();
-    if (!inserted.meta || inserted.meta.changes !== 1) return error("ALREADY_INITIALIZED", "Первоначальная настройка уже выполнена", 409, headers);
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'owner')").bind(userId),
-      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'owner.bootstrap','user',?,'{}')").bind(id(), userId, userId)
+    const bootstrapBatch = await env.DB.batch([
+      env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,password_iterations) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM users)")
+        .bind(userId, body.username.trim(), body.displayName.trim(), password.hash, password.salt, PASSWORD_ITERATIONS),
+      env.DB.prepare("INSERT INTO user_roles(user_id,role_id) SELECT ?, 'owner' WHERE EXISTS (SELECT 1 FROM users WHERE id=?)")
+        .bind(userId, userId),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'owner.bootstrap','user',?,'{}' WHERE EXISTS (SELECT 1 FROM user_roles WHERE user_id=? AND role_id='owner')")
+        .bind(id(), userId, userId, userId)
     ]);
+    if (!bootstrapBatch[0] || !bootstrapBatch[0].meta || bootstrapBatch[0].meta.changes !== 1) {
+      return error("ALREADY_INITIALIZED", "Первоначальная настройка уже выполнена", 409, headers);
+    }
     return response({ ok: true, message: "Владелец создан. Теперь выполните вход." }, 201, headers);
   }
   if (path === "/api/v1/auth/login" && method === "POST") {
