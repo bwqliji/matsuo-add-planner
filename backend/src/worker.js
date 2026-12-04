@@ -974,7 +974,7 @@ async function handle(request, env) {
     return response({ ok: true, user: { id: userId, username: body.username.trim(), displayName: body.displayName.trim(), roles: [roleId], isActive: true } }, 201, headers);
   }
 
-  const userPermissionsMatch = path.match(/^\\/api\\/v1\\/users\\/([^/]+)\\/permissions$/);
+  const userPermissionsMatch = path.match(/^\/api\/v1\/users\/([^/]+)\/permissions$/);
   if (userPermissionsMatch && method === "PATCH") {
     const auth = await requirePermission(request, env, "roles.manage", headers);
     if (auth.response) return auth.response;
@@ -1004,7 +1004,7 @@ async function handle(request, env) {
     return response({ ok: true, userId, permissions: body.permissions }, 200, headers);
   }
 
-  const userRoleMatch = path.match(/^\\/api\\/v1\\/users\\/([^/]+)\\/role$/);
+  const userRoleMatch = path.match(/^\/api\/v1\/users\/([^/]+)\/role$/);
   if (userRoleMatch && method === "PATCH") {
     const auth = await requirePermission(request, env, "roles.manage", headers);
     if (auth.response) return auth.response;
@@ -1025,7 +1025,7 @@ async function handle(request, env) {
     return response({ ok: true, userId, roleId: body.roleId }, 200, headers);
   }
 
-  const userMatch = path.match(/^\\/api\\/v1\\/users\\/([^/]+)$/);
+  const userMatch = path.match(/^\/api\/v1\/users\/([^/]+)$/);
   if (userMatch && method === "PATCH") {
     const auth = await requirePermission(request, env, "users.manage", headers);
     if (auth.response) return auth.response;
