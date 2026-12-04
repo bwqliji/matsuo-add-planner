@@ -50,7 +50,7 @@ class SchemaMigrationTests(unittest.TestCase):
     def test_archive_query_matches_the_full_migrated_schema(self):
         self.apply_all_migrations()
         worker = (ROOT / "backend" / "src" / "worker.js").read_text(encoding="utf-8")
-        match = re.search(r'"(SELECT s\\.id,s\\.scheduled_date AS date,p\\.name AS project.*?LIMIT 1000)"', worker, re.S)
+        match = re.search(r'"(SELECT s\.id,s\.scheduled_date AS date,p\.name AS project.*?LIMIT 1000)"', worker, re.S)
         self.assertIsNotNone(match)
         self.db.execute(match.group(1), ("2026-01-01", "2026-12-31", "all", "all")).fetchall()
 
