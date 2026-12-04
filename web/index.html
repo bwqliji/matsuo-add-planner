@@ -180,6 +180,18 @@
   </form>
  </div>
 </div>
+<div class="modalback" id="transferModal">
+ <div class="modal">
+  <div class="modalhead"><h2>Передать задачу</h2><button class="close" id="transferClose" aria-label="Закрыть">×</button></div>
+  <form id="transferForm">
+   <div class="form">
+    <div class="field full"><label for="transferRecipient">Новый ответственный</label><select id="transferRecipient" required></select></div>
+    <div class="field full"><label for="transferReason">Причина передачи</label><textarea id="transferReason" required maxlength="500" placeholder="Кратко укажите причину передачи"></textarea></div>
+   </div>
+   <div class="modalfoot"><button type="button" class="subtle" id="transferCancel">Отмена</button><button class="primary" type="submit">Передать задачу</button></div>
+  </form>
+ </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -238,11 +250,12 @@ function renderDetail(){
  $('#addDay').disabled=done;$('#addStory').disabled=done;$('#addFeed').disabled=done;
  renderSlots('story',$('#stories'),p.story,k,done);renderSlots('feed',$('#feeds'),p.feed,k,done);
 }
+function hasPermission(permission){return !!authUser&&(authUser.roles?.some(role=>role.id==='owner')||authUser.permissions?.includes(permission))}
 function renderSlots(place,el,slots,dateKey,done){
  const list=materials.filter(m=>m.date===dateKey&&m.placement===place).sort((a,b)=>Number(!!b.remote)-Number(!!a.remote));
  const name=place==='story'?'story':'feed';$('#'+name+'Count').textContent=`${slots.length} по плану · ${list.length} загружено`;
  let html='';
- slots.forEach((s,i)=>{const found=list.find(m=>m.project===s[0]&&m.kind===s[1]),meta=serverSlotMeta[dateKey]?.[place]?.[i],statusLabels={planned:'Запланировано',assigned:'Отправлено',published:'Опубликовано',transferred:'Передано',cancelled:'Отменено'},statusText=meta?' · '+(statusLabels[meta.status]||meta.status):'',assignee=meta?.assigneeName||(meta?.assigneeId?calendarUsers.find(user=>user.id===meta.assigneeId)?.displayName:''),assigneeText=assignee?' · '+esc(assignee):'';html+=`<div class="slot ${place==='feed'?'feed':''}"><div class="slot-main"><div class="slot-project">${esc(s[0])}</div><div class="slot-type">${typeLabel(s[1])}</div><div class="slot-state">${found?'Файл прикреплён':'Материал ещё не загружен'}${statusText}${assigneeText}</div></div><div class="slot-buttons">${found?`<button class="mini" data-action="edit" data-id="${found.id}" ${done?'disabled':''}>Изменить</button>`:`<button class="mini" data-action="slotadd" data-project="${esc(s[0])}" data-placement="${place}" data-kind="${s[1]}" ${done?'disabled':''}>Прикрепить</button>`}${meta?.status==='assigned'?`<button class="mini" data-task-action="publish" data-task-id="${esc(meta.id)}" data-version="${meta.version}">Опубликовано</button>`:''}<button class="mini" data-action="planedit" data-placement="${place}" data-index="${i}" ${done?'disabled':''}>План</button></div></div>`});
+ slots.forEach((s,i)=>{const found=list.find(m=>m.project===s[0]&&m.kind===s[1]),meta=serverSlotMeta[dateKey]?.[place]?.[i],statusLabels={planned:'Запланировано',assigned:'Отправлено',published:'Опубликовано',transferred:'Передано',cancelled:'Отменено'},statusText=meta?' · '+(statusLabels[meta.status]||meta.status):'',assignee=meta?.assigneeName||(meta?.assigneeId?calendarUsers.find(user=>user.id===meta.assigneeId)?.displayName:''),assigneeText=assignee?' · '+esc(assignee):'';html+=`<div class="slot ${place==='feed'?'feed':''}"><div class="slot-main"><div class="slot-project">${esc(s[0])}</div><div class="slot-type">${typeLabel(s[1])}</div><div class="slot-state">${found?'Файл прикреплён':'Материал ещё не загружен'}${statusText}${assigneeText}</div></div><div class="slot-buttons">${found?`<button class="mini" data-action="edit" data-id="${found.id}" ${done?'disabled':''}>Изменить</button>`:`<button class="mini" data-action="slotadd" data-project="${esc(s[0])}" data-placement="${place}" data-kind="${s[1]}" ${done?'disabled':''}>Прикрепить</button>`}${meta?.status==='assigned'&&hasPermission('tasks.confirm_publish')?`<button class="mini" data-task-action="publish" data-task-id="${esc(meta.id)}" data-version="${meta.version}">Опубликовано</button>`:''}${meta?.assigneeId&&['assigned','transferred'].includes(meta.status)&&hasPermission('tasks.transfer')?`<button class="mini" data-task-action="transfer" data-task-id="${esc(meta.id)}" data-version="${meta.version}" data-current-assignee="${esc(meta.assigneeId)}">Передать</button>`:''}${meta?.status==='transferred'&&(meta.assigneeId===authUser?.id||hasPermission('calendar.manage'))?`<button class="mini" data-task-action="accept" data-task-id="${esc(meta.id)}" data-version="${meta.version}">Принять</button>`:''}<button class="mini" data-action="planedit" data-placement="${place}" data-index="${i}" ${done?'disabled':''}>План</button></div></div>`});
  list.filter(m=>!slots.some(s=>s[0]===m.project&&s[1]===m.kind)).forEach(m=>{html+=materialCard(m,done)});
  el.innerHTML=html||'<div class="empty">Нет назначений</div>';
 }
@@ -273,6 +286,23 @@ function openPlanEditor(placement,index){
  $('#planModal').classList.add('open');
 }
 function closePlanEditor(){pendingPlanEdit=null;$('#planModal').classList.remove('open')}
+let pendingTransfer=null;
+function closeTransferModal(){pendingTransfer=null;$('#transferModal').classList.remove('open')}
+$('#transferClose').onclick=closeTransferModal;
+$('#transferCancel').onclick=closeTransferModal;
+$('#transferModal').addEventListener('click',event=>{if(event.target===$('#transferModal'))closeTransferModal()});
+$('#transferForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(!pendingTransfer)return;
+ const toUserId=$('#transferRecipient').value,reason=$('#transferReason').value.trim();
+ if(!toUserId||!reason){toast('Выберите нового ответственного и укажите причину');return}
+ const button=$('#transferForm button[type=submit]');button.disabled=true;
+ try{
+  await apiRequest('/schedule-items/'+encodeURIComponent(pendingTransfer.id)+'/transfer',{method:'POST',body:JSON.stringify({toUserId,reason,expectedVersion:pendingTransfer.version})});
+  closeTransferModal();await loadServerCalendar();toast('Задача передана');
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false}
+});
 $('#planClose').onclick=closePlanEditor;
 $('#planCancel').onclick=closePlanEditor;
 $('#planModal').addEventListener('click',e=>{if(e.target===$('#planModal'))closePlanEditor()});
@@ -334,10 +364,19 @@ $('#undoDone').onclick=async()=>{if(pendingUndo){delete completed[pendingUndo];a
 document.addEventListener('click',async e=>{
  const taskButton=e.target.closest('[data-task-action]');
  if(taskButton){
-  if(taskButton.dataset.taskAction==='publish'){
+  const taskId=taskButton.dataset.taskId,version=Number(taskButton.dataset.version),action=taskButton.dataset.taskAction;
+  if(action==='publish'||action==='accept'){
    taskButton.disabled=true;
-   try{await apiRequest('/schedule-items/'+encodeURIComponent(taskButton.dataset.taskId)+'/status',{method:'POST',body:JSON.stringify({status:'published',expectedVersion:Number(taskButton.dataset.version)})});await loadServerCalendar();toast('Публикация подтверждена вручную')}
+   try{await apiRequest('/schedule-items/'+encodeURIComponent(taskId)+'/status',{method:'POST',body:JSON.stringify({status:action==='publish'?'published':'assigned',expectedVersion:version})});await loadServerCalendar();toast(action==='publish'?'Публикация подтверждена вручную':'Задача принята')}
    catch(error){taskButton.disabled=false;toast(error.message)}
+  }else if(action==='transfer'){
+   pendingTransfer={id:taskId,version};
+   const current=taskButton.dataset.currentAssignee;
+   const recipients=calendarUsers.filter(user=>user.id!==current);
+   if(!recipients.length){toast('Нет доступных участников для передачи');return}
+   $('#transferRecipient').innerHTML=recipients.map(user=>'<option value="'+esc(user.id)+'">'+esc(user.displayName)+'</option>').join('');
+   $('#transferReason').value='';
+   $('#transferModal').classList.add('open');
   }
   return;
  }
