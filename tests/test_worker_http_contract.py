@@ -104,3 +104,27 @@ class WorkerHttpContractTests(unittest.TestCase):
         frontend = FRONTEND.read_text(encoding="utf-8")
         self.assertIn("if(!$('#planAssigneeField').hidden)patch.assigneeId=$('#planAssignee').value||null", frontend)
 
+    def test_private_r2_upload_and_material_routes_are_present(self):
+        source = WORKER.read_text(encoding="utf-8")
+        for route in (
+            'path === "/api/v1/files" && method === "POST"',
+            'fileContentMatch && method === "PUT"',
+            'fileContentGetMatch && method === "GET"',
+            'path === "/api/v1/materials" && method === "GET"',
+            'path === "/api/v1/materials" && method === "POST"',
+        ):
+            with self.subTest(route=route):
+                self.assertIn(route, source)
+        self.assertIn("env.FILES.put", source)
+        self.assertIn("env.FILES.get", source)
+        self.assertIn("env.FILES.delete", source)
+        self.assertIn("expected_size_bytes", source)
+        self.assertIn("cleanupExpiredUploads(env)", source)
+        self.assertIn("R2_NOT_CONFIGURED", source)
+
+    def test_material_api_enforces_feed_text_and_file_type(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn("if (body.placement === \"feed\" && !adText)", source)
+        self.assertIn("FILE_FORMAT_MISMATCH", source)
+        self.assertIn("m.scheduled_date AS date", source)
+
