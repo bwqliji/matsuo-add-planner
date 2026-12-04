@@ -285,7 +285,7 @@ const schedule=[
 ];
 // Цикл начинается 1 декабря 2026 года и продолжается без сброса на границе месяцев.
 const anchor=new Date(2026,11,1);
-let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},localReminderSettings=null,localReminderSettingsPending=false,serverCalendar=null,serverSlotMeta={},calendarUsers=[];
+let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},localReminderSettings=null,localReminderSettingsPending=false,serverCalendar=null,serverSlotMeta={},calendarUsers=[],serverMailingMarks=new Set();
 const keyDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parseDate=s=>new Date(s+'T12:00:00');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -300,19 +300,19 @@ async function restore(){try{db=await openDB();let state;if(db)state=await new P
 function renderCalendar(){
  $('#monthTitle').textContent=monthNames[view.getMonth()]+' '+view.getFullYear();
  const first=new Date(view.getFullYear(),view.getMonth(),1),start=(first.getDay()+6)%7,count=new Date(view.getFullYear(),view.getMonth()+1,0).getDate(),total=Math.ceil((start+count)/7)*7;let out='';
- for(let i=0;i<total;i++){const d=new Date(view.getFullYear(),view.getMonth(),i-start+1),inMonth=d.getMonth()===view.getMonth(),k=keyDate(d),done=!!completed[k],p=planFor(d),cls=['day',!inMonth?'muted':'',k===keyDate(selected)?'selected':'',k===keyDate(new Date())?'today':'',done?'completed':''].join(' ');
+ for(let i=0;i<total;i++){const d=new Date(view.getFullYear(),view.getMonth(),i-start+1),inMonth=d.getMonth()===view.getMonth(),k=keyDate(d),done=authUser?serverMailingMarks.has(k):!!completed[k],p=planFor(d),cls=['day',!inMonth?'muted':'',k===keyDate(selected)?'selected':'',k===keyDate(new Date())?'today':'',done?'completed':''].join(' ');
  const story=p.story.map(x=>`<div class="planline"><span class="tag">S</span> ${projectShort[x[0]]} · ${typeLabel(x[1])}</div>`).join('');
  const feed=p.feed.map(x=>`<div class="planline feed"><span class="tag">Л</span> ${projectShort[x[0]]} · ${typeLabel(x[1])}</div>`).join('');
  out+=`<div class="${cls}" data-date="${k}" role="button" tabindex="0" aria-label="${d.toLocaleDateString('ru-RU')}${done?', рассылка завершена':''}"><div class="dayhead"><span class="num">${d.getDate()}</span>${done?'<span class="done-mark">✓</span>':''}</div><div class="dayplan">${story}${feed}</div></div>`;
  }
  $('#days').innerHTML=out;
  document.querySelectorAll('.day').forEach(el=>{
-  const activate=async()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);const changedMonth=selected.getMonth()!==view.getMonth()||selected.getFullYear()!==view.getFullYear();if(changedMonth)view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();if(authUser)try{if(changedMonth)await loadServerCalendar();await loadServerMaterials(k);await loadWorkdayStatus(k)}catch(error){toast(error.message)}};
+  const activate=async()=>{const k=el.dataset.date,now=Date.now();if(authUser?serverMailingMarks.has(k):!!completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);const changedMonth=selected.getMonth()!==view.getMonth()||selected.getFullYear()!==view.getFullYear();if(changedMonth)view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();if(authUser)try{if(changedMonth)await loadServerCalendar();await loadServerMaterials(k);await loadWorkdayStatus(k)}catch(error){toast(error.message)}};
   el.addEventListener('click',activate);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}});
  });
 }
 function renderDetail(){
- const k=keyDate(selected),p=planFor(selected),done=!!completed[k];
+ const k=keyDate(selected),p=planFor(selected),done=authUser?serverMailingMarks.has(k):!!completed[k];
  $('#detailDate').innerHTML=`${selected.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}<small>План и материалы на выбранный день</small>`;
  $('#doneBtn').classList.toggle('isdone',done);$('#doneBtn').textContent=done?'✓ Рассылка сделана':'Рассылка сделана';
  $('#addDay').disabled=done;$('#addStory').disabled=done;$('#addFeed').disabled=done;
@@ -428,10 +428,10 @@ $('#deleteBtn').onclick=async()=>{if(!editing)return;const old=materials.find(m=
 $('#close').onclick=closeModal;$('#cancel').onclick=closeModal;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()});
 $('#addBtn').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addDay').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addStory').onclick=()=>openModal(null,{date:keyDate(selected),placement:'story'});$('#addFeed').onclick=()=>openModal(null,{date:keyDate(selected),placement:'feed'});
 $('#prev').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#next').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#todayBtn').onclick=async()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();if(authUser){await loadServerCalendar();await loadServerMaterials(keyDate(selected));await loadWorkdayStatus(keyDate(selected))}$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
-$('#doneBtn').onclick=async()=>{const k=keyDate(selected);if(completed[k]){toast('Для отмены отметки дважды нажмите на ячейку дня.');return}completed[k]=true;await persist();renderCalendar();renderDetail();toast('День отмечен как завершённый')};
+$('#doneBtn').onclick=async()=>{const k=keyDate(selected);if(authUser){if(serverMailingMarks.has(k)){toast('Для отмены отметки дважды нажмите на ячейку дня.');return}try{await apiRequest('/workdays/'+k+'/mailing-done',{method:'POST',body:JSON.stringify({})});serverMailingMarks.add(k);renderCalendar();renderDetail();toast('Рассылка отмечена как завершённая на сервере')}catch(error){toast(error.message)}return}if(completed[k]){toast('Для отмены отметки дважды нажмите на ячейку дня.');return}completed[k]=true;await persist();renderCalendar();renderDetail();toast('День отмечен как завершённый локально')};
 let pendingUndo=null;function closeConfirm(){$('#confirmModal').classList.remove('open');pendingUndo=null}
 $('#confirmClose').onclick=closeConfirm;$('#keepDone').onclick=closeConfirm;$('#confirmModal').addEventListener('click',e=>{if(e.target===$('#confirmModal'))closeConfirm()});
-$('#undoDone').onclick=async()=>{if(pendingUndo){delete completed[pendingUndo];await persist();if(pendingUndo===keyDate(selected))renderDetail();renderCalendar();toast('Отметка о рассылке отменена')}closeConfirm()};
+$('#undoDone').onclick=async()=>{if(pendingUndo){if(authUser){try{await apiRequest('/workdays/'+pendingUndo+'/mailing-done',{method:'DELETE'});serverMailingMarks.delete(pendingUndo);toast('Отметка о рассылке отменена на сервере')}catch(error){toast(error.message);closeConfirm();return}}else{delete completed[pendingUndo];await persist();toast('Локальная отметка отменена')}if(pendingUndo===keyDate(selected))renderDetail();renderCalendar()}closeConfirm()};
 document.addEventListener('click',async e=>{
  const workdayButton=e.target.closest('[data-workday-action]');
  if(workdayButton){
