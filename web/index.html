@@ -355,7 +355,7 @@ async function connectAccount(){
   $('#ownerSetup').hidden=true;
   try{
    const health=await fetch('/api/health',{credentials:'same-origin',cache:'no-store'});
-   if(health.ok){const state=await health.json();$('#ownerSetup').hidden=state.initialized!==false;}
+   if(health.ok){const state=await health.json();$('#ownerSetup').hidden=state.initialized!==false;$('#loginForm').hidden=state.initialized===false;}
   }catch(setupCheckError){}
   return;
  }
@@ -382,7 +382,7 @@ $('#ownerSetupForm').addEventListener('submit',async event=>{
   await apiRequest('/auth/bootstrap',{method:'POST',headers:{'X-Setup-Secret':secret},body:JSON.stringify({username,displayName,password})});
   $('#loginUsername').value=username;
   $('#setupPassword').value='';$('#setupPasswordConfirm').value='';$('#setupSecret').value='';
-  $('#ownerSetup').hidden=true;
+  $('#ownerSetup').hidden=true;$('#loginForm').hidden=false;
   toast('Аккаунт владельца создан. Теперь войдите.');
  }catch(error){toast(error.message)}
  finally{button.disabled=false;button.textContent='Создать аккаунт владельца'}
