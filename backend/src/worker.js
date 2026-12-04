@@ -1297,10 +1297,10 @@ async function handle(request, env) {
       workdayMailingMarks: "SELECT work_date AS date,marked_by AS markedBy,marked_at AS markedAt FROM workday_mailing_marks ORDER BY work_date",
       dailyReports: "SELECT id,work_date AS date,report_json AS reportJson,created_by AS createdBy,created_at AS createdAt FROM daily_reports ORDER BY work_date",
       transfers: "SELECT id,schedule_item_id AS scheduleItemId,from_user_id AS fromUserId,to_user_id AS toUserId,reason,transferred_by AS transferredBy,created_at AS createdAt FROM transfers ORDER BY created_at",
-      scheduleHistory: "SELECT id,schedule_item_id AS scheduleItemId,actor_user_id AS actorUserId,old_values_json AS oldValues,new_values_json AS newValues,reason,created_at AS createdAt FROM schedule_item_history ORDER BY created_at",
+      scheduleHistory: "SELECT id,schedule_item_id AS scheduleItemId,actor_user_id AS actorUserId,change_type AS changeType,old_values_json AS oldValues,new_values_json AS newValues,reason,created_at AS createdAt FROM schedule_item_history ORDER BY created_at",
       taskStatusHistory: "SELECT id,schedule_item_id AS scheduleItemId,old_status AS oldStatus,new_status AS newStatus,changed_by AS changedBy,note,created_at AS createdAt FROM task_status_history ORDER BY created_at",
       workdayEvents: "SELECT id,work_date AS date,event_type AS eventType,actor_user_id AS actorUserId,reason,report_json AS reportJson,created_at AS createdAt FROM workday_closure_events ORDER BY created_at",
-      auditLog: "SELECT id,actor_user_id AS actorUserId,action,entity_type AS entityType,entity_id AS entityId,details_json AS detailsJson,created_at AS createdAt FROM audit_log ORDER BY created_at"
+      auditLog: "SELECT id,actor_user_id AS actorUserId,action,entity_type AS entityType,entity_id AS entityId,CASE WHEN action LIKE 'telegram.%' THEN '{}' ELSE details_json END AS detailsJson,created_at AS createdAt FROM audit_log ORDER BY created_at"
     };
     const tables = {}, truncated = [];
     for (const [name, sql] of Object.entries(queries)) {
