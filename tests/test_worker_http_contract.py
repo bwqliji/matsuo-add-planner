@@ -79,3 +79,14 @@ class WorkerHttpContractTests(unittest.TestCase):
             self.assertEqual(len(day), 4)
             self.assertEqual(sum(1 for item in day if item[0] == "story"), 2)
             self.assertEqual(sum(1 for item in day if item[0] == "feed"), 2)
+
+    def test_authenticated_frontend_calendar_uses_server_rotation_and_patch(self):
+        frontend = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("async function loadServerCalendar()", frontend)
+        self.assertIn("apiRequest('/calendar/generate'", frontend)
+        self.assertIn("apiRequest('/calendar?from='", frontend)
+        self.assertIn("apiRequest('/schedule-items/'+encodeURIComponent(meta.id)", frontend)
+        self.assertIn("serverCalendar=next;serverSlotMeta=meta", frontend)
+        self.assertIn("if(authUser)await loadServerCalendar()", frontend)
+        self.assertIn("serverCalendar=null;serverSlotMeta={}", frontend)
+
