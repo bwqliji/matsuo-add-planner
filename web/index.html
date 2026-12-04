@@ -286,7 +286,9 @@ $('#planForm').addEventListener('submit',async e=>{
   try{
    const meta=pendingPlanEdit.slotMeta;
    const projectId=({'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'})[project];
-   await apiRequest('/schedule-items/'+encodeURIComponent(meta.id),{method:'PATCH',body:JSON.stringify({projectId,materialType:kind,assigneeId:$('#planAssignee').value||null,expectedVersion:meta.version})});
+   const patch={projectId,materialType:kind,expectedVersion:meta.version};
+   if(!$('#planAssigneeField').hidden)patch.assigneeId=$('#planAssignee').value||null;
+   await apiRequest('/schedule-items/'+encodeURIComponent(meta.id),{method:'PATCH',body:JSON.stringify(patch)});
    closePlanEditor();await loadServerCalendar();toast('Назначение сохранено на сервере');
   }catch(error){toast(error.message)}
   return;
