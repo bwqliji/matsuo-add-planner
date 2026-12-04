@@ -205,7 +205,7 @@ async function sendTelegramMessage(env, chatId, message) {
 async function deliverTelegramReminders(env) {
   if (!env.TELEGRAM_BOT_TOKEN) return { sent: 0, skipped: "bot-token-not-configured" };
   const due = await env.DB.prepare(
-    "SELECT r.id,r.user_id,r.schedule_item_id,t.telegram_id,u.display_name AS userName FROM reminders r JOIN telegram_accounts t ON t.user_id=r.user_id JOIN users u ON u.id=r.user_id AND u.is_active=1 WHERE r.status IN ('pending','snoozed') AND (r.sent_at IS NULL OR (r.sent_at LIKE 'sending|%' AND substr(r.sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 50"
+    "SELECT r.id,r.user_id,r.schedule_item_id,t.telegram_id,u.display_name AS userName FROM reminders r JOIN telegram_accounts t ON t.user_id=r.user_id JOIN users u ON u.id=r.user_id AND u.is_active=1 JOIN user_reminder_preferences pref ON pref.user_id=r.user_id AND pref.enabled=1 WHERE r.status IN ('pending','snoozed') AND (r.sent_at IS NULL OR (r.sent_at LIKE 'sending|%' AND substr(r.sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 50"
   ).all();
   let sent = 0, failed = 0;
   for (const reminder of due.results || []) {
@@ -471,10 +471,27 @@ async function handle(request, env) {
         (body.enabled !== undefined && typeof body.enabled !== "boolean")) {
       return error("VALIDATION_ERROR", "Укажите время в формате ЧЧ:ММ и настройку включения", 400, headers);
     }
-    await env.DB.prepare("INSERT INTO user_reminder_preferences(user_id,reminder_time,timezone,enabled,updated_at) VALUES(?,?,'Europe/Moscow',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id) DO UPDATE SET reminder_time=excluded.reminder_time,timezone='Europe/Moscow',enabled=excluded.enabled,updated_at=excluded.updated_at")
-      .bind(auth.user.id, body.reminderTime, body.enabled === false ? 0 : 1).run();
-    await audit(env.DB, auth.user.id, "reminders.settings_update", "user", auth.user.id, { reminderTime: body.reminderTime, enabled: body.enabled !== false });
-    return response({ ok: true, settings: { reminderTime: body.reminderTime, timezone: "Europe/Moscow", enabled: body.enabled === false ? 0 : 1 } }, 200, headers);
+    const enabled = body.enabled !== false;
+    const statements = [
+      env.DB.prepare("INSERT INTO user_reminder_preferences(user_id,reminder_time,timezone,enabled,updated_at) VALUES(?,?,'Europe/Moscow',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id) DO UPDATE SET reminder_time=excluded.reminder_time,timezone='Europe/Moscow',enabled=excluded.enabled,updated_at=excluded.updated_at")
+        .bind(auth.user.id, body.reminderTime, enabled ? 1 : 0)
+    ];
+    if (enabled) {
+      statements.push(env.DB.prepare(
+        "UPDATE reminders SET scheduled_at=strftime('%Y-%m-%dT%H:%M:%fZ',bundle_date || 'T' || ? || ':00','-3 hours'),sent_at=NULL WHERE user_id=? AND reminder_type='ad_day' AND bundle_date>=strftime('%Y-%m-%d','now','+3 hours') AND status='pending' AND sent_at IS NULL"
+      ).bind(body.reminderTime, auth.user.id));
+    } else {
+      statements.push(env.DB.prepare(
+        "UPDATE reminders SET status='cancelled',bundle_date=NULL,sent_at=NULL WHERE user_id=? AND reminder_type='ad_day' AND status IN ('pending','snoozed')"
+      ).bind(auth.user.id));
+      statements.push(env.DB.prepare(
+        "DELETE FROM reminder_items WHERE reminder_id IN (SELECT id FROM reminders WHERE user_id=? AND reminder_type='ad_day' AND status='cancelled' AND bundle_date IS NULL)"
+      ).bind(auth.user.id));
+    }
+    statements.push(env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'reminders.settings_update','user',?,?)")
+      .bind(id(), auth.user.id, auth.user.id, JSON.stringify({ reminderTime: body.reminderTime, enabled })));
+    await env.DB.batch(statements);
+    return response({ ok: true, settings: { reminderTime: body.reminderTime, timezone: "Europe/Moscow", enabled: enabled ? 1 : 0 } }, 200, headers);
   }
   if (path === "/api/v1/reminders" && method === "GET") {
     const auth = await requireUser(request, env, headers);
