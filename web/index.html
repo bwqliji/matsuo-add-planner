@@ -644,12 +644,13 @@ function renderLocalImportPanel(){
  const localMaterials=materials.filter(item=>!item.remote);
  const overrideDates=Object.keys(overrides||{});
  const hasReminder=localReminderSettingsPending&&!!localReminderSettings;
- const hasData=localMaterials.length||overrideDates.length||hasReminder;
+ const completedCount=Object.values(completed||{}).filter(Boolean).length;
+ const hasData=localMaterials.length||overrideDates.length||hasReminder||completedCount;
  $('#localImportPanel').hidden=!authUser||!hasData;
  if(!authUser||!hasData)return;
- $('#localImportSummary').textContent='Локальных материалов: '+localMaterials.length+' · ручных изменений календаря: '+overrideDates.length+' · локальные настройки напоминаний: '+(hasReminder?'есть':'нет')+'. Отметки «Рассылка сделана» останутся на этом устройстве.';
+ $('#localImportSummary').textContent='Локальных материалов: '+localMaterials.length+' · ручных изменений календаря: '+overrideDates.length+' · локальные настройки напоминаний: '+(hasReminder?'есть':'нет')+' · отметок завершения: '+completedCount+'. Отметки «Рассылка сделана» остаются локальными и не превращаются в подтверждение публикации.';
  const canImport=(localMaterials.length&&hasPermission('materials.manage'))||(overrideDates.length&&hasPermission('calendar.manage'))||hasReminder;
- $('#importLocalData').disabled=!canImport;
+ $('#importLocalData').hidden=!canImport;$('#importLocalData').disabled=!canImport;
 }
 async function importLocalData(){
  if(!authUser)return;
