@@ -928,6 +928,140 @@ async function handle(request, env) {
     return response({ ok: true, item: { id: itemId, status: body.status, manuallyConfirmed: !!confirmed, version: body.expectedVersion + 1 } }, 200, headers);
   }
 
+
+  if (path === "/api/v1/users" && method === "GET") {
+    const auth = await requirePermission(request, env, "users.manage", headers);
+    if (auth.response) return auth.response;
+    const rows = await env.DB.prepare(
+      "SELECT u.id,u.username,u.display_name AS displayName,u.is_active AS isActive,ur.role_id AS roleId FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id ORDER BY u.display_name COLLATE NOCASE"
+    ).all();
+    const grouped = new Map();
+    for (const row of rows.results || []) {
+      if (!grouped.has(row.id)) grouped.set(row.id, {
+        id: row.id, username: row.username, displayName: row.displayName,
+        isActive: !!row.isActive, roles: []
+      });
+      if (row.roleId) grouped.get(row.id).roles.push(row.roleId);
+    }
+    return response({ ok: true, users: [...grouped.values()] }, 200, headers);
+  }
+
+  if (path === "/api/v1/users" && method === "POST") {
+    const auth = await requirePermission(request, env, "users.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request);
+    const roleId = body?.roleId || "member";
+    if (!body || !/^[a-zA-Z0-9._-]{3,32}$/.test(body.username || "") ||
+        typeof body.displayName !== "string" || body.displayName.trim().length < 2 || body.displayName.trim().length > 80 ||
+        typeof body.password !== "string" || body.password.length < 12 || body.password.length > 200 ||
+        !["admin","moderator","member"].includes(roleId)) {
+      return error("VALIDATION_ERROR", "Проверьте логин, имя, пароль и роль участника", 400, headers);
+    }
+    if (roleId === "admin" && !can(auth.user, "roles.manage")) return error("FORBIDDEN", "Недостаточно прав для назначения администратора", 403, headers);
+    const exists = await env.DB.prepare("SELECT id FROM users WHERE username=? COLLATE NOCASE").bind(body.username.trim()).first();
+    if (exists) return error("USERNAME_TAKEN", "Такой логин уже существует", 409, headers);
+    const password = await createPassword(body.password);
+    const userId = id();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,password_iterations) VALUES(?,?,?,?,?,?)")
+        .bind(userId, body.username.trim(), body.displayName.trim(), password.hash, password.salt, PASSWORD_ITERATIONS),
+      env.DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)").bind(userId, roleId),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'user.created','user',?,?)")
+        .bind(id(), auth.user.id, userId, JSON.stringify({ username: body.username.trim(), roleId }))
+    ]);
+    return response({ ok: true, user: { id: userId, username: body.username.trim(), displayName: body.displayName.trim(), roles: [roleId], isActive: true } }, 201, headers);
+  }
+
+  const userPermissionsMatch = path.match(/^\\/api\\/v1\\/users\\/([^/]+)\\/permissions$/);
+  if (userPermissionsMatch && method === "PATCH") {
+    const auth = await requirePermission(request, env, "roles.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const userId = decodeURIComponent(userPermissionsMatch[1]);
+    const body = await readJson(request);
+    if (!body || !Array.isArray(body.permissions) || body.permissions.length > 100 ||
+        body.permissions.some(item => !item || typeof item.id !== "string" || typeof item.allowed !== "boolean")) {
+      return error("VALIDATION_ERROR", "Передайте список разрешений с булевым allowed", 400, headers);
+    }
+    const user = await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first();
+    if (!user) return error("NOT_FOUND", "Участник не найден", 404, headers);
+    const ids = [...new Set(body.permissions.map(item => item.id))];
+    if (ids.length !== body.permissions.length) return error("DUPLICATE_PERMISSION", "Разрешение указано несколько раз", 400, headers);
+    if (ids.length) {
+      const known = await env.DB.prepare("SELECT COUNT(*) AS count FROM permissions WHERE id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).first();
+      if (known?.count !== ids.length) return error("INVALID_PERMISSION", "Неизвестное разрешение", 400, headers);
+    }
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM user_permissions WHERE user_id=?").bind(userId),
+      ...body.permissions.map(item => env.DB.prepare("INSERT INTO user_permissions(user_id,permission_id,allowed) VALUES(?,?,?)")
+        .bind(userId, item.id, item.allowed ? 1 : 0)),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'user.permissions_updated','user',?,?)")
+        .bind(id(), auth.user.id, userId, JSON.stringify({ permissions: body.permissions }))
+    ]);
+    return response({ ok: true, userId, permissions: body.permissions }, 200, headers);
+  }
+
+  const userRoleMatch = path.match(/^\\/api\\/v1\\/users\\/([^/]+)\\/role$/);
+  if (userRoleMatch && method === "PATCH") {
+    const auth = await requirePermission(request, env, "roles.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const userId = decodeURIComponent(userRoleMatch[1]);
+    const body = await readJson(request);
+    if (!body || !["admin","moderator","member"].includes(body.roleId)) return error("INVALID_ROLE", "Недопустимая роль", 400, headers);
+    const target = await env.DB.prepare("SELECT u.id,ur.role_id AS roleId FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id WHERE u.id=?").bind(userId).first();
+    if (!target) return error("NOT_FOUND", "Участник не найден", 404, headers);
+    if (target.roleId === "owner") return error("OWNER_ROLE_PROTECTED", "Роль владельца нельзя изменить этим действием", 403, headers);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM user_roles WHERE user_id=?").bind(userId),
+      env.DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)").bind(userId, body.roleId),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'user.role_updated','user',?,?)")
+        .bind(id(), auth.user.id, userId, JSON.stringify({ oldRole: target.roleId, newRole: body.roleId }))
+    ]);
+    return response({ ok: true, userId, roleId: body.roleId }, 200, headers);
+  }
+
+  const userMatch = path.match(/^\\/api\\/v1\\/users\\/([^/]+)$/);
+  if (userMatch && method === "PATCH") {
+    const auth = await requirePermission(request, env, "users.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const userId = decodeURIComponent(userMatch[1]);
+    const current = await env.DB.prepare("SELECT id,display_name AS displayName,is_active AS isActive FROM users WHERE id=?").bind(userId).first();
+    if (!current) return error("NOT_FOUND", "Участник не найден", 404, headers);
+    const body = await readJson(request);
+    if (!body || Object.keys(body).some(key => !["displayName","isActive","password"].includes(key))) return error("VALIDATION_ERROR", "Недопустимые поля участника", 400, headers);
+    const displayName = body.displayName === undefined ? current.displayName : String(body.displayName).trim();
+    if (displayName.length < 2 || displayName.length > 80) return error("VALIDATION_ERROR", "Имя должно содержать от 2 до 80 символов", 400, headers);
+    if (body.isActive !== undefined && typeof body.isActive !== "boolean") return error("VALIDATION_ERROR", "isActive должен быть true или false", 400, headers);
+    if (body.isActive === false && userId === auth.user.id) return error("SELF_DEACTIVATION", "Нельзя отключить собственную учётную запись", 409, headers);
+    if (body.password !== undefined && (typeof body.password !== "string" || body.password.length < 12 || body.password.length > 200)) return error("INVALID_PASSWORD", "Пароль должен содержать от 12 до 200 символов", 400, headers);
+    if (body.isActive === false) {
+      const owner = await env.DB.prepare("SELECT COUNT(*) AS count FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE ur.role_id='owner' AND u.is_active=1").first();
+      const targetOwner = await env.DB.prepare("SELECT 1 AS yes FROM user_roles WHERE user_id=? AND role_id='owner'").bind(userId).first();
+      if (targetOwner && owner?.count <= 1) return error("LAST_OWNER", "Нельзя отключить последнего владельца", 409, headers);
+    }
+    const statements = [
+      env.DB.prepare("UPDATE users SET display_name=?,is_active=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+        .bind(displayName, body.isActive === undefined ? current.isActive : (body.isActive ? 1 : 0), userId)
+    ];
+    if (body.password !== undefined) {
+      const password = await createPassword(body.password);
+      statements.push(env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,password_iterations=? WHERE id=?")
+        .bind(password.hash, password.salt, PASSWORD_ITERATIONS, userId));
+      statements.push(env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(userId));
+    }
+    statements.push(env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'user.updated','user',?,?)")
+      .bind(id(), auth.user.id, userId, JSON.stringify({ displayName, isActive: body.isActive, passwordReset: body.password !== undefined })));
+    await env.DB.batch(statements);
+    return response({ ok: true, user: { id: userId, displayName, isActive: body.isActive === undefined ? !!current.isActive : body.isActive } }, 200, headers);
+  }
+
   if (path === "/api/v1/users/assignees" && method === "GET") {
     const auth = await requireUser(request, env, headers);
     if (auth.response) return auth.response;
