@@ -30,6 +30,7 @@ class WorkerHttpContractTests(unittest.TestCase):
             'path === "/api/v1/auth/me" && method === "GET"',
             'path === "/api/v1/projects" && method === "GET"',
             'path === "/api/v1/calendar" && method === "GET"',
+            'path === "/api/v1/calendar/generate" && method === "POST"',
             'path === "/api/v1/reminder-settings/me" && method === "GET"',
             'path === "/api/v1/reminder-settings/me" && method === "PUT"',
             'path === "/api/v1/reminders" && method === "GET"',
@@ -38,7 +39,12 @@ class WorkerHttpContractTests(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertIn(route, source)
 
-    def test_calendar_generation_and_r2_are_not_misrepresented_as_implemented(self):
+    def test_calendar_generation_uses_the_approved_14_day_rotation(self):
         source = WORKER.read_text(encoding="utf-8")
-        self.assertNotIn('path === "/api/v1/calendar/generate"', source)
+        self.assertIn('const ROTATION_ANCHOR = "2026-12-01"', source)
+        self.assertIn("const ROTATION_TEMPLATE = [", source)
+        self.assertIn("function rotationDayIndex(date)", source)
+        self.assertIn("((offset % ROTATION_TEMPLATE.length) + ROTATION_TEMPLATE.length) % ROTATION_TEMPLATE.length", source)
+        self.assertIn("assignment_locked=1 OR locked.manually_confirmed=1", source)
+        self.assertIn("INSERT OR IGNORE INTO schedule_items", source)
         self.assertNotIn('path === "/api/v1/files"', source)
