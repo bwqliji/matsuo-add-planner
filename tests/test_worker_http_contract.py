@@ -133,7 +133,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("async function matchesFileSignature(stream, contentType)", source)
         self.assertIn("FILE_SIGNATURE_MISMATCH", source)
         self.assertIn("body.size > 90 * 1024 * 1024", source)
-        self.assertIn("private/\\" + auth.user.id + \\"/", source)
+        self.assertIn('"private/" + auth.user.id + "/"', source)
         self.assertIn("expired-upload-cleanup", source)
 
     def test_frontend_materials_use_server_upload_and_crud_when_signed_in(self):
