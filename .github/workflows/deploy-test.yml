@@ -66,6 +66,14 @@ jobs:
         run: wrangler d1 migrations apply matsuo-add-planner-test --remote --config backend/wrangler.test.toml
       - name: Deploy isolated test Worker
         run: wrangler deploy --config backend/wrangler.test.toml
+      - name: Verify test Worker health endpoint
+        run: |
+          set -euo pipefail
+          SUBDOMAIN=$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" \
+            | python -c "import json,sys; print(json.load(sys.stdin)['result']['subdomain'])")
+          curl --fail --silent --show-error "https://matsuo-add-planner-api-test.$SUBDOMAIN.workers.dev/api/health"
       - name: Set required Worker Secrets
         run: |
           set -euo pipefail
