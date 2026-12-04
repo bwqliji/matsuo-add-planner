@@ -250,5 +250,5 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("serverMailingMarks", frontend)
         self.assertIn("'/workdays/'+k+'/mailing-done'", frontend)
         self.assertIn("'/workdays/'+pendingUndo+'/mailing-done'", frontend)
-        self.assertIn("local calendar import", frontend.lower())
+        self.assertIn("'/workdays/'+date+'/mailing-done'", frontend)
 
