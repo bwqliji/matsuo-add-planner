@@ -108,6 +108,7 @@ class SchemaMigrationTests(unittest.TestCase):
             "VALUES(?,?,?,?,?,?,?,1)",
             ("slot-transfer", "2026-12-04", "story", "matsuo-agency", "banner", "user-from", "in_progress"),
         )
+        self.db.commit()
         self.db.execute("BEGIN")
         self.db.execute(
             "UPDATE schedule_items SET original_assignee_id=COALESCE(original_assignee_id,assignee_id),"
