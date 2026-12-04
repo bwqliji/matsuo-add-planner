@@ -154,6 +154,6 @@ class WorkerHttpContractTests(unittest.TestCase):
         frontend = FRONTEND.read_text(encoding="utf-8")
         self.assertIn('data-task-action="transfer"', frontend)
         self.assertIn('data-task-action="accept"', frontend)
-        self.assertIn("async function closeTransferModal", frontend)
+        self.assertIn("function closeTransferModal()", frontend)
         self.assertIn("apiRequest('/schedule-items/'+encodeURIComponent(pendingTransfer.id)+'/transfer'", frontend)
 
