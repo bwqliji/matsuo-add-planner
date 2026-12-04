@@ -139,7 +139,7 @@ class WorkerHttpContractTests(unittest.TestCase):
     def test_frontend_materials_use_server_upload_and_crud_when_signed_in(self):
         frontend = FRONTEND.read_text(encoding="utf-8")
         self.assertIn("async function loadServerMaterials(date)", frontend)
-        self.assertIn("async function uploadServerFile(file)", frontend)
+        self.assertIn("async function uploadServerFile(file,fileName='',fileType='')", frontend)
         self.assertIn("method:'PUT'", frontend)
         self.assertIn("apiRequest('/materials',{method:'POST'", frontend)
         self.assertIn("apiRequest('/materials/'+encodeURIComponent(old.id),{method:'PATCH'", frontend)
@@ -258,7 +258,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn('"archive.manage"', source)
         self.assertIn("format: \"matsuo-add-planner-backup-v1\"", source)
         self.assertIn("Пароли, сессии, Telegram ID", source)
-        self.assertIn("Бинарное содержимое объектов R2", source)
+        self.assertIn("бинарное содержимое объектов R2", source)
         self.assertNotIn("telegram_accounts:", source)
         frontend = FRONTEND.read_text(encoding="utf-8")
         self.assertIn("backupExportButton", frontend)
