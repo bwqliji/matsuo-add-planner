@@ -180,3 +180,18 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("data-user-action=\"permissions\"", frontend)
         self.assertIn("Индивидуальные права", frontend)
 
+    def test_workday_close_reopen_statistics_and_audit_routes(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn('path === "/api/v1/workdays" && method === "GET"', source)
+        self.assertIn("workdayActionMatch && method === \"POST\"", source)
+        self.assertIn("async function closeWorkdayAutomatically", source)
+        self.assertIn('hour !== "06"', source)
+        self.assertIn('timeZone: "Europe/Moscow"', source)
+        self.assertIn('path.startsWith("/api/v1/statistics") && method === "GET"', source)
+        self.assertIn('path === "/api/v1/audit" && method === "GET"', source)
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("async function loadWorkdayStatus(date)", frontend)
+        self.assertIn("data-workday-action=\"close\"", frontend)
+        self.assertIn("data-workday-action=\"reopen\"", frontend)
+        self.assertIn("expectedVersion:pendingWorkdayReopen.version", frontend)
+
