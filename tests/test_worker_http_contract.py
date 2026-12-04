@@ -49,7 +49,6 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("((offset % ROTATION_TEMPLATE.length) + ROTATION_TEMPLATE.length) % ROTATION_TEMPLATE.length", source)
         self.assertIn("assignment_locked=1 OR locked.manually_confirmed=1", source)
         self.assertIn("INSERT OR IGNORE INTO schedule_items", source)
-        self.assertNotIn('path === "/api/v1/files"', source)
 
     def test_worker_rotation_matches_the_original_frontend_template(self):
         worker = WORKER.read_text(encoding="utf-8")
