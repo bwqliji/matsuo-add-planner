@@ -1274,6 +1274,48 @@ async function handle(request, env) {
     return response({ ok: true, month, from, to, byProject: projects.results || [], byUser: users.results || [] }, 200, headers);
   }
 
+
+  if (path === "/api/v1/backup/export" && method === "GET") {
+    const auth = await requirePermission(request, env, "backup.manage", headers);
+    if (auth.response) return auth.response;
+    const queries = {
+      projects: "SELECT id,name,is_active AS isActive,created_at AS createdAt FROM projects ORDER BY id",
+      users: "SELECT id,username,display_name AS displayName,is_active AS isActive,created_at AS createdAt,updated_at AS updatedAt FROM users ORDER BY username",
+      roles: "SELECT id,name,description FROM roles ORDER BY id",
+      permissions: "SELECT id,description FROM permissions ORDER BY id",
+      userRoles: "SELECT user_id AS userId,role_id AS roleId FROM user_roles ORDER BY user_id,role_id",
+      rolePermissions: "SELECT role_id AS roleId,permission_id AS permissionId FROM role_permissions ORDER BY role_id,permission_id",
+      userPermissions: "SELECT user_id AS userId,permission_id AS permissionId,allowed FROM user_permissions ORDER BY user_id,permission_id",
+      calendars: "SELECT id,month_key AS monthKey,status,created_by AS createdBy,created_at AS createdAt FROM calendars ORDER BY month_key",
+      scheduleItems: "SELECT id,calendar_id AS calendarId,scheduled_date AS date,placement,slot_order AS slotOrder,project_id AS projectId,material_type AS materialType,status,assignee_id AS assigneeId,original_assignee_id AS originalAssigneeId,assignment_locked AS assignmentLocked,manually_confirmed AS manuallyConfirmed,version,material_id AS materialId,created_at AS createdAt,updated_at AS updatedAt FROM schedule_items ORDER BY scheduled_date,placement,slot_order",
+      materials: "SELECT id,scheduled_date AS date,project_id AS projectId,placement,material_type AS materialType,ad_text AS adText,file_id AS fileId,created_by AS createdBy,created_at AS createdAt,updated_at AS updatedAt FROM materials ORDER BY scheduled_date",
+      files: "SELECT id,original_name AS fileName,content_type AS contentType,size_bytes AS size,uploaded_by AS uploadedBy,created_at AS createdAt FROM files ORDER BY created_at",
+      reminderPreferences: "SELECT user_id AS userId,reminder_time AS reminderTime,timezone,enabled,updated_at AS updatedAt FROM user_reminder_preferences ORDER BY user_id",
+      reminders: "SELECT id,user_id AS userId,schedule_item_id AS scheduleItemId,reminder_type AS reminderType,scheduled_at AS scheduledAt,bundle_date AS bundleDate,status FROM reminders ORDER BY scheduled_at",
+      reminderItems: "SELECT reminder_id AS reminderId,schedule_item_id AS scheduleItemId FROM reminder_items ORDER BY reminder_id,schedule_item_id",
+      workdayClosures: "SELECT work_date AS date,status,closed_by AS closedBy,closed_at AS closedAt,reopened_by AS reopenedBy,reopened_at AS reopenedAt,reopen_reason AS reopenReason,report_json AS reportJson,version FROM workday_closures ORDER BY work_date",
+      workdayMailingMarks: "SELECT work_date AS date,marked_by AS markedBy,marked_at AS markedAt FROM workday_mailing_marks ORDER BY work_date",
+      dailyReports: "SELECT id,work_date AS date,report_json AS reportJson,created_by AS createdBy,created_at AS createdAt FROM daily_reports ORDER BY work_date",
+      transfers: "SELECT id,schedule_item_id AS scheduleItemId,from_user_id AS fromUserId,to_user_id AS toUserId,reason,transferred_by AS transferredBy,created_at AS createdAt FROM transfers ORDER BY created_at",
+      scheduleHistory: "SELECT id,schedule_item_id AS scheduleItemId,actor_user_id AS actorUserId,old_values_json AS oldValues,new_values_json AS newValues,reason,created_at AS createdAt FROM schedule_item_history ORDER BY created_at",
+      taskStatusHistory: "SELECT id,schedule_item_id AS scheduleItemId,old_status AS oldStatus,new_status AS newStatus,changed_by AS changedBy,note,created_at AS createdAt FROM task_status_history ORDER BY created_at",
+      workdayEvents: "SELECT id,work_date AS date,event_type AS eventType,actor_user_id AS actorUserId,reason,report_json AS reportJson,created_at AS createdAt FROM workday_closure_events ORDER BY created_at",
+      auditLog: "SELECT id,actor_user_id AS actorUserId,action,entity_type AS entityType,entity_id AS entityId,details_json AS detailsJson,created_at AS createdAt FROM audit_log ORDER BY created_at"
+    };
+    const tables = {}, truncated = [];
+    for (const [name, sql] of Object.entries(queries)) {
+      const result = await env.DB.prepare(sql + " LIMIT 5001").all();
+      const rows = result.results || [];
+      tables[name] = rows.slice(0, 5000);
+      if (rows.length > 5000) truncated.push(name);
+    }
+    return response({
+      ok: true, format: "matsuo-add-planner-backup-v1", exportedAt: new Date().toISOString(),
+      timezone: "Europe/Moscow", tables, truncated,
+      warnings: ["Экспорт содержит данные D1 и метаданные файлов, но не бинарное содержимое объектов R2.", "Пароли, сессии, Telegram ID, Bot API токены и секреты в экспорт не включаются."]
+    }, 200, { ...headers, "content-disposition": "attachment; filename=matsuo-add-planner-backup.json", "cache-control": "private, no-store" });
+  }
+
   if (path === "/api/v1/audit" && method === "GET") {
     const auth = await requirePermission(request, env, "audit.view", headers);
     if (auth.response) return auth.response;
