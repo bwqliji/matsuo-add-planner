@@ -54,7 +54,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         worker = WORKER.read_text(encoding="utf-8")
         frontend = FRONTEND.read_text(encoding="utf-8")
         worker_block = re.search(r"const ROTATION_TEMPLATE = \[(.*?)\n\];", worker, re.S)
-        frontend_block = re.search(r"const schedule=\[(.*?)\n \];", frontend, re.S)
+        frontend_block = re.search(r"const schedule=\[(.*?)\n\];", frontend, re.S)
         self.assertIsNotNone(worker_block)
         self.assertIsNotNone(frontend_block)
         project_ids = {"matsuo agency": "matsuo-agency", "matsuo dispatch": "matsuo-dispatch", "matsuo chat": "matsuo-chat", "matsuo kf": "matsuo-kf"}
@@ -97,7 +97,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn('path.match(/^\\/api\\/v1\\/schedule-items\\/([^/]+)\\/status$/)', source)
         frontend = FRONTEND.read_text(encoding="utf-8")
         self.assertIn("data-task-action=\"publish\"", frontend)
-        self.assertIn("status:'published'", frontend)
+        self.assertIn("status:action==='publish'?'published':'assigned'", frontend)
 
     def test_frontend_does_not_clear_assignee_when_assignment_control_is_hidden(self):
         frontend = FRONTEND.read_text(encoding="utf-8")
