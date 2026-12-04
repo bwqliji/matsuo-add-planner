@@ -19,5 +19,7 @@ jobs:
           python-version: "3.12"
       - name: Check Worker module syntax
         run: node --input-type=module --check < backend/src/worker.js
+      - name: Check frontend JavaScript syntax
+        run: python tests/check_frontend_syntax.py
       - name: Test full SQLite schema and migration
         run: python -m unittest discover -s tests -v
