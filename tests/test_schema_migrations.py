@@ -93,6 +93,49 @@ class SchemaMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM user_roles WHERE role_id='owner'").fetchone()[0], 1)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_log WHERE action='owner.bootstrap'").fetchone()[0], 1)
 
+    def test_task_transfer_updates_assignment_and_writes_all_history(self):
+        self.db.executescript(MIGRATION_0002.read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("user-from", "from-user", "From", "hash", "salt"),
+        )
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("user-to", "to-user", "To", "hash", "salt"),
+        )
+        self.db.execute(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,assignee_id,status,version) "
+            "VALUES(?,?,?,?,?,?,?,1)",
+            ("slot-transfer", "2026-12-04", "story", "matsuo-agency", "banner", "user-from", "in_progress"),
+        )
+        self.db.execute("BEGIN")
+        self.db.execute(
+            "UPDATE schedule_items SET original_assignee_id=COALESCE(original_assignee_id,assignee_id),"
+            "assignee_id=?,status='transferred',assignment_locked=1,version=version+1 WHERE id=? AND version=?",
+            ("user-to", "slot-transfer", 1),
+        )
+        self.db.execute(
+            "INSERT INTO transfers(id,schedule_item_id,from_user_id,to_user_id,transferred_by,reason) "
+            "SELECT ?,?,?,?,?,? WHERE changes()=1",
+            ("transfer-1", "slot-transfer", "user-from", "user-to", "user-from", "handoff"),
+        )
+        self.db.execute(
+            "INSERT INTO task_status_history(id,schedule_item_id,old_status,new_status,changed_by,note) "
+            "SELECT ?,?,?,'transferred',?,? WHERE changes()=1",
+            ("status-1", "slot-transfer", "in_progress", "user-from", "handoff"),
+        )
+        self.db.execute(
+            "INSERT INTO schedule_item_history(id,schedule_item_id,actor_user_id,change_type,reason) "
+            "SELECT ?,?,?,'transfer',? WHERE changes()=1",
+            ("history-transfer-1", "slot-transfer", "user-from", "handoff"),
+        )
+        self.db.commit()
+        item = self.db.execute("SELECT assignee_id,status,assignment_locked,version FROM schedule_items WHERE id='slot-transfer'").fetchone()
+        self.assertEqual(item, ("user-to", "transferred", 1, 2))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM transfers").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM task_status_history").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM schedule_item_history").fetchone()[0], 1)
+
     def test_schedule_history_is_written_only_when_optimistic_update_succeeds(self):
         self.db.executescript(MIGRATION_0002.read_text(encoding="utf-8"))
         self.db.execute(
