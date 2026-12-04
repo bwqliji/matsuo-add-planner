@@ -569,6 +569,7 @@ async function loadServerCalendar(){
  try{await apiRequest('/calendar/generate',{method:'POST',body:JSON.stringify({from,to})});generated=true}
  catch(error){/* Read-only users may still load an already generated calendar. */}
  const result=await apiRequest('/calendar?from='+from+'&to='+to);
+ try{const marks=await apiRequest('/workdays?from='+from+'&to='+to);serverMailingMarks=new Set((marks.mailingMarks||[]).map(item=>item.date))}catch(error){serverMailingMarks=new Set()}
  try{const users=await apiRequest('/users/assignees');calendarUsers=users.users||[]}catch(error){calendarUsers=[]}
  const next={},meta={};
  for(let day=1;day<=new Date(year,month+1,0).getDate();day++){
@@ -589,6 +590,7 @@ async function loadWorkdayStatus(date){
  const state=$('#workdayState');
  if(!authUser){state.textContent='Рабочий день хранится локально до подключения сервера.';return}
  const result=await apiRequest('/workdays?from='+encodeURIComponent(date)+'&to='+encodeURIComponent(date));
+ if((result.mailingMarks||[]).some(mark=>mark.date===date))serverMailingMarks.add(date);else serverMailingMarks.delete(date);
  const item=(result.workdays||[])[0]||null;
  if(!item){
   state.innerHTML='Рабочий день открыт'+(hasPermission('calendar.manage')?' <button data-workday-action="close" data-workday-date="'+safeText(date)+'">Закрыть день</button>':'');
