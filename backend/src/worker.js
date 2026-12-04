@@ -286,6 +286,9 @@ async function handle(request, env) {
       }
       assigneeId = body.assigneeId;
     }
+    const duplicateSlot = await env.DB.prepare("SELECT id FROM schedule_items WHERE scheduled_date=? AND placement=? AND project_id=? AND material_type=? AND id<>?")
+      .bind(current.scheduled_date, placement, projectId, materialType, itemId).first();
+    if (duplicateSlot) return error("SLOT_CONFLICT", "Такой слот уже занят другим назначением", 409, headers);
     const oldValues = {
       projectId: current.project_id, placement: current.placement, materialType: current.material_type,
       assigneeId: current.assignee_id, assignmentLocked: !!current.assignment_locked, version: current.version
@@ -307,12 +310,12 @@ async function handle(request, env) {
     assignments.push("version=version+1");
     assignments.push("updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
     const updateSql = "UPDATE schedule_items SET " + assignments.join(",") + " WHERE id=? AND version=?";
-    const historySql = "INSERT INTO schedule_item_history(id,schedule_item_id,actor_user_id,change_type,old_values_json,new_values_json,reason) SELECT ?,?,?, 'manual_update',?,?,? WHERE EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=?)";
-    const auditSql = "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'schedule.manual_update','schedule_item',?,? WHERE EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=?)";
+    const historySql = "INSERT INTO schedule_item_history(id,schedule_item_id,actor_user_id,change_type,old_values_json,new_values_json,reason) SELECT ?,?,?, 'manual_update',?,?,? WHERE changes()=1";
+    const auditSql = "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'schedule.manual_update','schedule_item',?,? WHERE changes()=1";
     const batch = await env.DB.batch([
       env.DB.prepare(updateSql).bind(...values, itemId, body.expectedVersion),
-      env.DB.prepare(historySql).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason || null, itemId, body.expectedVersion + 1),
-      env.DB.prepare(auditSql).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason || null }), itemId, body.expectedVersion + 1)
+      env.DB.prepare(historySql).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason || null),
+      env.DB.prepare(auditSql).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason || null }))
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
       return error("VERSION_CONFLICT", "Запись уже изменена другим пользователем. Обновите календарь.", 409, headers);
