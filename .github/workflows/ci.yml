@@ -29,5 +29,7 @@ jobs:
         run: python tests/check_frontend_syntax.py
       - name: Check Worker syntax
         run: node --input-type=module --check < backend/src/worker.js
+      - name: Check 14-day rotation runtime behavior
+        run: node tests/test_rotation_runtime.mjs
       - name: Check Pages Function syntax
         run: node --input-type=module --check < 'functions/api/[[path]].js'
