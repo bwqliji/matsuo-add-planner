@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>MATSUO ADD PLANNER</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#172033;background:#f4f6fa;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh}button,input,select,textarea{font:inherit}
+    .app{max-width:1440px;margin:auto;min-height:100vh;display:grid;grid-template-columns:244px 1fr}
+    aside{background:#111827;color:#e5e7eb;padding:26px 16px;display:flex;flex-direction:column;gap:26px}
+    .brand{font-weight:850;letter-spacing:.11em;font-size:15px;line-height:1.5;padding:0 12px}.brand span{display:block;color:#9ca3af;font-size:10px;letter-spacing:.2em}
+    nav{display:grid;gap:6px}.nav{border:0;background:transparent;color:#cbd5e1;text-align:left;padding:12px;border-radius:10px;cursor:pointer;display:flex;gap:12px;align-items:center}
+    .nav.active,.nav:hover{background:#263449;color:white}.nav .ico{width:20px;text-align:center}
+    .side-note{margin-top:auto;color:#9ca3af;font-size:12px;line-height:1.6;padding:12px}
+    main{padding:28px clamp(16px,3vw,42px) 90px;min-width:0}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:26px}
+    .eyebrow{font-size:11px;color:#7b8496;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
+    h1{font-size:clamp(24px,3vw,32px);margin:5px 0 0;letter-spacing:-.04em}.user{background:#fff;border:1px solid #e6e9ef;border-radius:999px;padding:9px 13px;font-size:13px;color:#526078}
+    .notice{background:#fff8e8;border:1px solid #f4dfae;color:#77551a;padding:12px 14px;border-radius:12px;font-size:13px;line-height:1.5;margin-bottom:20px}
+    .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:18px 0}
+    .month{display:flex;align-items:center;gap:10px}.month strong{min-width:150px;text-align:center;font-size:16px}
+    .btn{border:1px solid #dfe4ec;background:white;color:#243047;padding:9px 13px;border-radius:10px;cursor:pointer;font-weight:650;font-size:13px}
+    .btn.primary{background:#172033;color:#fff;border-color:#172033}.btn:active{transform:translateY(1px)}
+    .filters{display:flex;gap:8px;flex-wrap:wrap}.filters select{border:1px solid #dfe4ec;background:#fff;border-radius:10px;padding:9px 11px;color:#46536a}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+    .stat{background:white;border:1px solid #e8ebf1;border-radius:14px;padding:15px}.stat small{color:#7b8496;font-size:12px}.stat b{display:block;font-size:25px;margin-top:8px;letter-spacing:-.04em}.stat em{font-style:normal;color:#9aa3b2;font-size:11px}
+    .panel{background:#fff;border:1px solid #e7eaf0;border-radius:16px;overflow:hidden}.panel-head{padding:17px 18px;border-bottom:1px solid #edf0f4;display:flex;align-items:center;justify-content:space-between;gap:10px}.panel-head h2{font-size:16px;margin:0}.muted{color:#8993a4;font-size:12px}
+    .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.weekday{padding:11px 6px;text-align:center;color:#8b95a5;font-size:11px;font-weight:700;border-bottom:1px solid #edf0f4}
+    .day{min-height:112px;padding:9px;border-right:1px solid #f0f2f6;border-bottom:1px solid #f0f2f6;background:#fff;min-width:0}.day:nth-child(7n){border-right:0}.day.other{background:#fafbfc;color:#b5bdc9}.day.today .num{background:#172033;color:#fff}
+    .num{display:inline-flex;width:25px;height:25px;align-items:center;justify-content:center;border-radius:50%;font-size:12px;font-weight:700}
+    .slot{margin-top:7px;padding:6px 7px;border-radius:7px;background:#f0f3f8;color:#526078;font-size:10px;line-height:1.35;overflow:hidden}
+    .slot.story{border-left:3px solid #8b78d6}.slot.feed{border-left:3px solid #42a58a}
+    .empty{padding:28px;text-align:center;color:#8b95a5;font-size:13px}
+    .section{display:none}.section.active{display:block}
+    .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.info-card{padding:18px;background:#fff;border:1px solid #e7eaf0;border-radius:14px}.info-card h3{margin:0 0 8px;font-size:15px}.info-card p{color:#778297;font-size:13px;line-height:1.5;margin:0}
+    .project-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7c8aa5;margin-right:7px}
+    .mobile-nav{display:none}
+    dialog{border:0;border-radius:18px;padding:0;width:min(460px,calc(100% - 28px));box-shadow:0 24px 80px #11182733}dialog::backdrop{background:#11182788}.modal{padding:22px}.modal h2{margin:0 0 16px}.field{display:grid;gap:6px;margin:12px 0}.field label{font-size:12px;color:#68758a;font-weight:700}.field input,.field select,.field textarea{width:100%;border:1px solid #dfe4ec;border-radius:10px;padding:11px;background:white;color:#172033}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+    @media(max-width:850px){.app{grid-template-columns:1fr}aside{display:none}main{padding:20px 14px 90px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cards{grid-template-columns:1fr}.day{min-height:86px;padding:6px}.slot{font-size:9px;padding:5px 4px}.mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:5;background:#fff;border-top:1px solid #e7eaf0;padding:7px max(8px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom));justify-content:space-around}.mobile-nav button{border:0;background:none;color:#778297;font-size:10px;display:grid;gap:3px;justify-items:center;padding:4px}.mobile-nav button.active{color:#172033;font-weight:800}.mobile-nav span{font-size:18px}.weekday{font-size:10px}.day{min-height:76px}.num{width:22px;height:22px}.user{font-size:11px}.notice{font-size:12px}}
+    @media(max-width:390px){.day{min-height:65px}.slot{font-size:8px}.month strong{min-width:125px;font-size:14px}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">MATSUO <span>ADD PLANNER</span></div>
+    <nav id="sideNav">
+      <button class="nav active" data-page="calendar"><span class="ico">▦</span>Календарь</button>
+      <button class="nav" data-page="tasks"><span class="ico">✓</span>Задачи</button>
+      <button class="nav" data-page="materials"><span class="ico">▧</span>Материалы</button>
+      <button class="nav" data-page="projects"><span class="ico">◈</span>Проекты</button>
+      <button class="nav" data-page="team"><span class="ico">♙</span>Команда</button>
+      <button class="nav" data-page="stats"><span class="ico">▥</span>Статистика</button>
+      <button class="nav" data-page="archive"><span class="ico">▤</span>Архив</button>
+    </nav>
+    <div class="side-note">Мобильная рабочая область<br>Подключение сервера будет выполнено после настройки Cloudflare.</div>
+  </aside>
+  <main>
+    <header class="top">
+      <div><div class="eyebrow">Рабочее пространство</div><h1 id="pageTitle">Календарь размещений</h1></div>
+      <div class="user">● Локальный макет</div>
+    </header>
+    <div class="notice"><b>Предварительный интерфейс.</b> Данные пока демонстрационные/локальные: вход, база данных, сохранение задач и Telegram ещё не подключены.</div>
+    <section id="calendar" class="section active">
+      <div class="stats">
+        <div class="stat"><small>Проекты</small><b>4</b><em>в рабочем пространстве</em></div>
+        <div class="stat"><small>Публикации</small><b>—</b><em>появятся после подключения базы</em></div>
+        <div class="stat"><small>Задачи в работе</small><b>—</b><em>ожидают подключения</em></div>
+        <div class="stat"><small>Подтверждено</small><b>—</b><em>только вручную</em></div>
+      </div>
+      <div class="toolbar">
+        <div class="month"><button class="btn" id="prev">‹</button><strong id="monthLabel"></strong><button class="btn" id="next">›</button><button class="btn" id="today">Сегодня</button></div>
+        <div class="filters"><select id="projectFilter"><option value="all">Все проекты</option><option>Matsuo Agency</option><option>Dispatch</option><option>Chat</option><option>KF</option></select><select id="placementFilter"><option value="all">Stories и Feed</option><option value="story">Stories</option><option value="feed">Feed</option></select></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Расписание</h2><span class="muted">Цикл ротации — 14 дней</span></div><div class="calendar" id="calendarGrid"></div><div class="empty">Календарь подключится к рабочей базе на следующем этапе. Здесь пока нет реальных размещений.</div></div>
+    </section>
+    <section id="tasks" class="section"><div class="panel"><div class="panel-head"><h2>Задачи</h2><button class="btn primary" id="addTask">＋ Новая задача</button></div><div class="empty">После подключения API здесь появятся назначенные задачи, статусы и передача ответственности.</div></div></section>
+    <section id="materials" class="section"><div class="panel"><div class="panel-head"><h2>Материалы</h2><button class="btn primary" id="addMaterial">＋ Добавить материал</button></div><div class="empty">Хранилище материалов подключим через Cloudflare R2. Stories: баннер/видео. Feed: баннер/фото с обязательным рекламным текстом.</div></div></section>
+    <section id="projects" class="section"><div class="cards">
+      <article class="info-card"><h3><span class="project-dot"></span>Matsuo Agency</h3><p>Рекламный проект</p></article>
+      <article class="info-card"><h3><span class="project-dot"></span>Dispatch</h3><p>Рекламный проект</p></article>
+      <article class="info-card"><h3><span class="project-dot"></span>Chat</h3><p>Рекламный проект</p></article>
+      <article class="info-card"><h3><span class="project-dot"></span>KF</h3><p>Рекламный проект</p></article>
+    </div></section>
+    <section id="team" class="section"><div class="panel"><div class="panel-head"><h2>Команда и доступы</h2></div><div class="empty">Здесь будут владелец, администраторы, сотрудники и индивидуальные разрешения.</div></div></section>
+    <section id="stats" class="section"><div class="panel"><div class="panel-head"><h2>Статистика</h2></div><div class="empty">Отчёты появятся после подключения данных и правил закрытия рабочего дня (06:00 МСК).</div></div></section>
+    <section id="archive" class="section"><div class="panel"><div class="panel-head"><h2>Архив</h2></div><div class="empty">Здесь будут закрытые календари, отчёты и история изменений.</div></div></section>
+  </main>
+</div>
+<div class="mobile-nav" id="mobileNav">
+  <button class="active" data-page="calendar"><span>▦</span>Календарь</button><button data-page="tasks"><span>✓</span>Задачи</button><button data-page="materials"><span>▧</span>Материалы</button><button data-page="projects"><span>◈</span>Проекты</button><button data-page="team"><span>♙</span>Команда</button>
+</div>
+<dialog id="draftDialog"><form method="dialog" class="modal"><h2 id="dialogTitle">Новая запись</h2><p class="muted">Это пока макет формы. Данные не отправляются на сервер и не сохраняются.</p><div class="field"><label>Название</label><input placeholder="Например, подготовить Stories"></div><div class="field"><label>Проект</label><select><option>Matsuo Agency</option><option>Dispatch</option><option>Chat</option><option>KF</option></select></div><div class="modal-actions"><button class="btn" value="cancel">Закрыть</button><button class="btn primary" value="cancel">Понятно</button></div></form></dialog>
+<script>
+  const names=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+  let shown=new Date();shown.setDate(1);
+  const titleMap={calendar:'Календарь размещений',tasks:'Задачи',materials:'Материалы',projects:'Проекты',team:'Команда',stats:'Статистика',archive:'Архив'};
+  function renderCalendar(){
+    document.getElementById('monthLabel').textContent=names[shown.getMonth()]+' '+shown.getFullYear();
+    const grid=document.getElementById('calendarGrid');grid.innerHTML='';
+    ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].forEach(x=>{const el=document.createElement('div');el.className='weekday';el.textContent=x;grid.append(el)});
+    const first=new Date(shown.getFullYear(),shown.getMonth(),1), offset=(first.getDay()+6)%7, count=new Date(shown.getFullYear(),shown.getMonth()+1,0).getDate(), prevCount=new Date(shown.getFullYear(),shown.getMonth(),0).getDate();
+    const today=new Date();
+    for(let i=0;i<42;i++){let day=i-offset+1,other=false,num=day;if(day<1){num=prevCount+day;other=true}else if(day>count){num=day-count;other=true}
+      const cell=document.createElement('div');cell.className='day'+(other?' other':'');
+      if(!other&&today.getFullYear()===shown.getFullYear()&&today.getMonth()===shown.getMonth()&&today.getDate()===num)cell.classList.add('today');
+      const badge=document.createElement('span');badge.className='num';badge.textContent=num;cell.append(badge);grid.append(cell);
+    }
+  }
+  function page(id){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===id));document.getElementById('pageTitle').textContent=titleMap[id]||'MATSUO ADD PLANNER'}
+  document.querySelectorAll('[data-page]').forEach(x=>x.addEventListener('click',()=>page(x.dataset.page)));
+  document.getElementById('prev').onclick=()=>{shown.setMonth(shown.getMonth()-1);renderCalendar()};
+  document.getElementById('next').onclick=()=>{shown.setMonth(shown.getMonth()+1);renderCalendar()};
+  document.getElementById('today').onclick=()=>{shown=new Date();shown.setDate(1);renderCalendar()};
+  const dlg=document.getElementById('draftDialog');
+  document.getElementById('addTask').onclick=()=>{document.getElementById('dialogTitle').textContent='Новая задача';dlg.showModal()};
+  document.getElementById('addMaterial').onclick=()=>{document.getElementById('dialogTitle').textContent='Добавить материал';dlg.showModal()};
+  renderCalendar();
+</script>
+</body>
+</html>
