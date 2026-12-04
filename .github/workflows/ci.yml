@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run schema and API contract tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Check frontend and Pages bridge syntax
+        run: python tests/check_frontend_syntax.py
+      - name: Check Worker syntax
+        run: node --input-type=module --check < backend/src/worker.js
+      - name: Check Pages Function syntax
+        run: node --input-type=module --check < 'functions/api/[[path]].js'
