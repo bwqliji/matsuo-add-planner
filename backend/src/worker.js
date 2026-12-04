@@ -636,6 +636,15 @@ async function handle(request, env) {
     }
     const span = (Date.parse(body.to + "T00:00:00Z") - Date.parse(body.from + "T00:00:00Z")) / 86400000;
     if (span > 92) return error("RANGE_TOO_LARGE", "За один запуск можно обработать не более 93 календарных дней", 400, headers);
+    const projectRows = await env.DB.prepare("SELECT id FROM projects WHERE is_active=1 AND id IN (?,?,?,?)")
+      .bind(...Object.values(ROTATION_PROJECTS)).all();
+    if ((projectRows.results || []).length !== 4) {
+      return error("ROTATION_CONFIG_ERROR", "Для ротации должны быть активны все четыре системных проекта", 503, headers);
+    }
+    const protectedResult = await env.DB.prepare(
+      "SELECT COUNT(DISTINCT scheduled_date) AS count FROM schedule_items WHERE scheduled_date BETWEEN ? AND ? AND (assignment_locked=1 OR manually_confirmed=1)"
+    ).bind(body.from, body.to).first();
+    const protectedDays = protectedResult?.count || 0;
     const monthKeys = new Set();
     for (let cursor = Date.parse(body.from + "T00:00:00Z"); cursor <= Date.parse(body.to + "T00:00:00Z"); cursor += 86400000) {
       monthKeys.add(new Date(cursor).toISOString().slice(0, 7));
@@ -661,7 +670,7 @@ async function handle(request, env) {
     ).bind(id(), auth.user.id, JSON.stringify({ from: body.from, to: body.to, cycleAnchor: ROTATION_ANCHOR })));
     const results = await env.DB.batch(statements);
     const created = results.slice(0, -1).reduce((sum, result) => sum + (result.meta?.changes || 0), 0);
-    return response({ ok: true, from: body.from, to: body.to, created, slotsPerDay: 4, cycleAnchor: ROTATION_ANCHOR }, 200, headers);
+    return response({ ok: true, from: body.from, to: body.to, created, protectedDays, slotsPerDay: 4, cycleAnchor: ROTATION_ANCHOR }, 200, headers);
   }
 
   if (path === "/api/v1/calendar" && method === "GET") {
