@@ -652,8 +652,8 @@ async function handle(request, env) {
       for (const [placement, projectId, materialType] of plan) {
         statements.push(env.DB.prepare(
           "INSERT OR IGNORE INTO schedule_items(id,calendar_id,scheduled_date,placement,project_id,material_type,status,created_by) " +
-          "SELECT ?,c.id,?,?,?,?, 'planned',? FROM calendars c WHERE c.month_key=?"
-        ).bind(id(), date, placement, projectId, materialType, auth.user.id, monthKey));
+          "SELECT ?,c.id,?,?,?,?, 'planned',? FROM calendars c WHERE c.month_key=? AND NOT EXISTS (SELECT 1 FROM schedule_items locked WHERE locked.scheduled_date=? AND (locked.assignment_locked=1 OR locked.manually_confirmed=1))"
+        ).bind(id(), date, placement, projectId, materialType, auth.user.id, monthKey, date));
       }
     }
     statements.push(env.DB.prepare(
