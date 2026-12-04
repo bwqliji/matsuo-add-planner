@@ -1455,11 +1455,12 @@ async function handle(request, env) {
       const date = new Date(cursor).toISOString().slice(0, 10);
       const monthKey = date.slice(0, 7);
       const plan = ROTATION_TEMPLATE[rotationDayIndex(date)];
-      for (const [placement, projectId, materialType] of plan) {
+      for (let slotOrder = 0; slotOrder < plan.length; slotOrder++) {
+        const [placement, projectId, materialType] = plan[slotOrder];
         statements.push(env.DB.prepare(
-          "INSERT OR IGNORE INTO schedule_items(id,calendar_id,scheduled_date,placement,project_id,material_type,status,created_by) " +
-          "SELECT ?,c.id,?,?,?,?, 'planned',? FROM calendars c WHERE c.month_key=? AND NOT EXISTS (SELECT 1 FROM schedule_items locked WHERE locked.scheduled_date=? AND (locked.assignment_locked=1 OR locked.manually_confirmed=1))"
-        ).bind(id(), date, placement, projectId, materialType, auth.user.id, monthKey, date));
+          "INSERT OR IGNORE INTO schedule_items(id,calendar_id,scheduled_date,placement,slot_order,project_id,material_type,status,created_by) " +
+          "SELECT ?,c.id,?,?,?,?,?, 'planned',? FROM calendars c WHERE c.month_key=? AND NOT EXISTS (SELECT 1 FROM schedule_items locked WHERE locked.scheduled_date=? AND (locked.assignment_locked=1 OR locked.manually_confirmed=1))"
+        ).bind(id(), date, placement, slotOrder, projectId, materialType, auth.user.id, monthKey, date));
       }
     }
     statements.push(env.DB.prepare(
@@ -1478,7 +1479,7 @@ async function handle(request, env) {
     if (!validDate(from) || !validDate(to) || from > to) return error("VALIDATION_ERROR", "Укажите корректные даты from и to в формате YYYY-MM-DD", 400, headers);
     const span = (Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000;
     if (span > 92) return error("RANGE_TOO_LARGE", "За один запрос можно получить не более 93 календарных дней", 400, headers);
-    const rows = await env.DB.prepare("SELECT s.id,s.scheduled_date AS date,s.placement,s.material_type AS materialType,s.status,s.assignee_id AS assigneeId,s.original_assignee_id AS originalAssigneeId,s.assignment_locked AS assignmentLocked,s.manually_confirmed AS manuallyConfirmed,s.version,p.id AS projectId,p.name AS project,u.display_name AS assigneeName,m.id AS materialId,m.ad_text AS adText,f.original_name AS fileName FROM schedule_items s JOIN projects p ON p.id=s.project_id LEFT JOIN users u ON u.id=s.assignee_id LEFT JOIN materials m ON m.id=s.material_id LEFT JOIN files f ON f.id=m.file_id WHERE s.scheduled_date BETWEEN ? AND ? ORDER BY s.scheduled_date,s.placement,p.name,s.material_type")
+    const rows = await env.DB.prepare("SELECT s.id,s.scheduled_date AS date,s.placement,s.material_type AS materialType,s.status,s.assignee_id AS assigneeId,s.original_assignee_id AS originalAssigneeId,s.assignment_locked AS assignmentLocked,s.manually_confirmed AS manuallyConfirmed,s.version,p.id AS projectId,p.name AS project,u.display_name AS assigneeName,m.id AS materialId,m.ad_text AS adText,f.original_name AS fileName FROM schedule_items s JOIN projects p ON p.id=s.project_id LEFT JOIN users u ON u.id=s.assignee_id LEFT JOIN materials m ON m.id=s.material_id LEFT JOIN files f ON f.id=m.file_id WHERE s.scheduled_date BETWEEN ? AND ? ORDER BY s.scheduled_date,s.placement,s.slot_order,p.name,s.material_type")
       .bind(from, to).all();
     return response({ ok: true, from, to, items: rows.results || [] }, 200, headers);
   }
