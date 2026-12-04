@@ -8,6 +8,10 @@ binding = "DB"
 database_name = "matsuo-add-planner-test"
 database_id = "REPLACE_WITH_TEST_D1_DATABASE_ID"
 
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "matsuo-add-planner-files-test"
+
 [vars]
 APP_ORIGIN = "https://REPLACE_WITH_PAGES_DOMAIN"
 COOKIE_SAMESITE = "Lax"
