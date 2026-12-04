@@ -760,7 +760,7 @@ async function connectAccount(){
  let me;
  try{me=await apiRequest('/auth/me')}
  catch(error){
-  authUser=null;csrfToken='';apiReady=false;serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;$('#telegramLinkState').textContent='Войдите, чтобы привязать личный Telegram';$('#createTelegramCode').disabled=true;
+  authUser=null;csrfToken='';apiReady=false;serverCalendar=null;serverSlotMeta={};serverMailingMarks=new Set();materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;$('#telegramLinkState').textContent='Войдите, чтобы привязать личный Telegram';$('#createTelegramCode').disabled=true;
   renderCalendar();renderReminderSettings();renderReminderCenter([]);
   $('#reminderSaveState').textContent='Войдите для синхронизации настроек. Если база ещё не настроена, здесь появится форма владельца.';
   $('#ownerSetup').hidden=true;
