@@ -19,7 +19,7 @@
 | Пользователи и права | GET/POST/PATCH /api/v1/users; GET/PATCH /api/v1/users/{id}/permissions; GET /api/v1/permissions | Создание/отключение участников, роли admin/moderator/member, индивидуальные allow/deny; UI управления добавлен. Owner защищён от смены роли и отключения последнего владельца |
 | Настройки напоминаний | GET/PUT /api/v1/reminder-settings/me | Время Europe/Moscow |
 | Напоминания | GET /api/v1/reminders, snooze, dismiss | Нужны миграции 0004/0005 |
-| Рабочий день | GET/POST /api/v1/workdays; Cron 06:00 МСК | Автоматическое закрытие, ручное закрытие и повторное открытие с причиной; UI состояния добавлен |
+| Рабочий день | GET/POST /api/v1/workdays; POST/DELETE /api/v1/workdays/{date}/mailing-done; Cron 06:00 МСК | Серверная отметка «Рассылка сделана» отдельно от закрытия дня; ручное закрытие/повторное открытие с причиной |
 | Отчётность | GET /api/v1/statistics; GET /api/v1/audit | Панель статистики по проектам/участникам и журнал аудита по датам добавлены; требуют runtime-проверки |
 | Планировщик и Telegram | scheduled handler; /api/v1/telegram/* | Персональная Telegram-доставка, привязка аккаунта и минутный Cron добавлены в исходниках; токены, webhook, миграция 0007 и runtime-проверка ещё впереди |
 
@@ -35,7 +35,7 @@
 ## Состояние подключения
 
 - Worker не развёрнут.
-- Тестовая D1 не создана и миграции 0002–0008 не применены.
+- Тестовая D1 не создана и миграции 0002–0009 не применены.
 - Pages Service Binding API не настроен.
 - R2 binding FILES не подключён; bucket не создан.
 - Telegram Secrets не добавлены, webhook бота не зарегистрирован.
