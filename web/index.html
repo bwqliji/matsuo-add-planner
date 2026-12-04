@@ -193,6 +193,7 @@
 <section class="reporting-panel" id="reportingPanel" hidden>
  <div class="reporting-head"><div class="eyebrow">REPORTS / HISTORY</div><h2>Статистика и история</h2></div>
  <div class="reporting-content">
+  <div class="report-controls"><button id="backupExportButton" type="button" hidden>Скачать резервную копию данных</button><span class="reminder-state">Файлы из R2 в JSON-экспорт не входят.</span></div>
   <div class="report-controls" id="statisticsControls"><label>Месяц статистики<input id="statsMonth" type="month"></label><button class="primary" id="refreshStatistics" type="button">Обновить статистику</button></div>
   <div class="report-grid" id="statisticsGrid">
    <div class="report-box"><h3>По проектам</h3><div id="statsProjects" class="reminder-empty">Нет данных</div></div>
@@ -500,8 +501,9 @@ async function loadAudit(){
  }).join('')||'<div class="reminder-empty">За этот период событий нет.</div>';
 }
 async function loadReporting(){
- const canStats=hasPermission('statistics.view'),canAudit=hasPermission('audit.view');
- $('#reportingPanel').hidden=!canStats&&!canAudit;
+ const canStats=hasPermission('statistics.view'),canAudit=hasPermission('audit.view'),canBackup=hasPermission('backup.manage');
+ $('#reportingPanel').hidden=!canStats&&!canAudit&&!canBackup;
+ $('#backupExportButton').hidden=!canBackup;
  $('#statisticsControls').hidden=!canStats;$('#statisticsGrid').hidden=!canStats;
  $('#auditControls').hidden=!canAudit;$('#auditList').hidden=!canAudit;
  if(!canStats&&!canAudit)return;
@@ -515,6 +517,18 @@ async function loadReporting(){
 }
 $('#refreshStatistics').addEventListener('click',async()=>{try{await loadStatistics()}catch(error){toast(error.message)}});
 $('#refreshAudit').addEventListener('click',async()=>{try{await loadAudit()}catch(error){toast(error.message)}});
+$('#backupExportButton').addEventListener('click',async()=>{
+ const button=$('#backupExportButton');button.disabled=true;
+ try{
+  const backup=await apiRequest('/backup/export');
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),anchor=document.createElement('a');
+  anchor.href=url;anchor.download='matsuo-add-planner-backup-'+keyDate(new Date())+'.json';
+  document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url);
+  toast(backup.truncated?.length?'Экспорт скачан, но часть таблиц превысила лимит 5000 строк.':'Резервная копия данных скачана. Файлы R2 нужно сохранять отдельно.');
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false}
+});
 async function loadUserManagement(){
  if(!authUser||!hasPermission('users.manage')){$('#userManagement').hidden=true;return}
  $('#userManagement').hidden=false;
