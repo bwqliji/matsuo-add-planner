@@ -335,8 +335,10 @@ async function handle(request, env) {
     if (!current || current.user_id !== auth.user.id) return error("NOT_FOUND", "Напоминание не найдено", 404, headers);
     if (!["pending", "snoozed"].includes(current.status)) return error("REMINDER_CLOSED", "Напоминание уже закрыто", 409, headers);
     if (action === "dismiss") {
-      await env.DB.prepare("UPDATE reminders SET status='dismissed' WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
+      const dismissed = await env.DB.prepare("UPDATE reminders SET status='dismissed' WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
         .bind(reminderId, auth.user.id).run();
+      if (!dismissed.meta || dismissed.meta.changes !== 1) return error("REMINDER_CLOSED", "Напоминание уже закрыто", 409, headers);
+      await audit(env.DB, auth.user.id, "reminder.dismiss", "reminder", reminderId);
       return response({ ok: true, dismissed: true }, 200, headers);
     }
     const body = await readJson(request);
@@ -356,6 +358,7 @@ async function handle(request, env) {
         .bind(id(), reminderId, auth.user.id, snoozeUntil)
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) return error("REMINDER_CLOSED", "Напоминание уже закрыто", 409, headers);
+    await audit(env.DB, auth.user.id, "reminder.snooze", "reminder", reminderId, { snoozeUntil });
     return response({ ok: true, snoozedUntil: snoozeUntil }, 200, headers);
   }
   if (path === "/api/v1/projects" && method === "GET") {
