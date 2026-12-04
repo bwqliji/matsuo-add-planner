@@ -142,6 +142,73 @@ class SchemaMigrationTests(unittest.TestCase):
                 ("bundle-reminder-duplicate", "bundle-user", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
             )
 
+    def test_grouped_reminder_survives_partial_transfer_and_closes_when_empty(self):
+        self.apply_all_migrations()
+        self.db.executemany(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            [
+                ("old-owner", "old-owner", "Old", "hash", "salt"),
+                ("new-owner", "new-owner", "New", "hash", "salt"),
+            ],
+        )
+        self.db.executemany(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id) VALUES(?,?,?,?,?,?,?)",
+            [
+                ("move-task", "2026-12-10", "story", "matsuo-agency", "banner", "transferred", "new-owner"),
+                ("stay-task", "2026-12-10", "feed", "matsuo-dispatch", "photo", "assigned", "old-owner"),
+            ],
+        )
+        self.db.execute(
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+            ("old-bundle", "old-owner", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
+        )
+        self.db.execute("INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('old-bundle','stay-task')")
+        self.db.execute(
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+            ("new-bundle", "new-owner", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
+        )
+        self.db.execute("INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('new-bundle','move-task')")
+        self.assertEqual(
+            self.db.execute("SELECT schedule_item_id FROM reminder_items WHERE reminder_id='new-bundle'").fetchone()[0],
+            "move-task",
+        )
+        self.db.execute("DELETE FROM reminder_items WHERE schedule_item_id='stay-task'")
+        self.db.execute(
+            "UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)"
+        )
+        self.assertEqual(
+            self.db.execute("SELECT status FROM reminders WHERE id='old-bundle'").fetchone()[0],
+            "cancelled",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT status FROM reminders WHERE id='new-bundle'").fetchone()[0],
+            "pending",
+        )
+
+    def test_dismissed_reminder_does_not_change_advertising_task_status(self):
+        self.apply_all_migrations()
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("dismiss-user", "dismiss-user", "Dismiss", "hash", "salt"),
+        )
+        self.db.execute(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id) VALUES(?,?,?,?,?,?,?)",
+            ("dismiss-task", "2026-12-10", "story", "matsuo-agency", "banner", "assigned", "dismiss-user"),
+        )
+        self.db.execute(
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+            ("dismiss-reminder", "dismiss-user", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
+        )
+        self.db.execute("UPDATE reminders SET status='dismissed' WHERE id='dismiss-reminder'")
+        self.assertEqual(
+            self.db.execute("SELECT status FROM reminders WHERE id='dismiss-reminder'").fetchone()[0],
+            "dismissed",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT status FROM schedule_items WHERE id='dismiss-task'").fetchone()[0],
+            "assigned",
+        )
+
     def test_login_throttle_blocks_after_five_failed_attempts(self):
         self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
         key = "test-hmac-bucket"
