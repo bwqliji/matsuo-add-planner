@@ -205,12 +205,12 @@ async function sendTelegramMessage(env, chatId, message) {
 async function deliverTelegramReminders(env) {
   if (!env.TELEGRAM_BOT_TOKEN) return { sent: 0, skipped: "bot-token-not-configured" };
   const due = await env.DB.prepare(
-    "SELECT r.id,r.user_id,r.schedule_item_id,t.telegram_id,u.display_name AS userName FROM reminders r JOIN telegram_accounts t ON t.user_id=r.user_id JOIN users u ON u.id=r.user_id AND u.is_active=1 WHERE r.status IN ('pending','snoozed') AND r.sent_at IS NULL AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 50"
+    "SELECT r.id,r.user_id,r.schedule_item_id,t.telegram_id,u.display_name AS userName FROM reminders r JOIN telegram_accounts t ON t.user_id=r.user_id JOIN users u ON u.id=r.user_id AND u.is_active=1 WHERE r.status IN ('pending','snoozed') AND (r.sent_at IS NULL OR (r.sent_at LIKE 'sending|%' AND substr(r.sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 50"
   ).all();
   let sent = 0, failed = 0;
   for (const reminder of due.results || []) {
     const claim = await env.DB.prepare(
-      "UPDATE reminders SET sent_at='sending' WHERE id=? AND sent_at IS NULL AND status IN ('pending','snoozed')"
+      "UPDATE reminders SET sent_at='sending|' || strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (sent_at IS NULL OR (sent_at LIKE 'sending|%' AND substr(sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND status IN ('pending','snoozed')"
     ).bind(reminder.id).run();
     if (!claim.meta?.changes) continue;
     try {
@@ -223,7 +223,7 @@ async function deliverTelegramReminders(env) {
         ).bind(reminder.schedule_item_id).all();
       }
       if (!(rows.results || []).length) {
-        await env.DB.prepare("UPDATE reminders SET status='cancelled',sent_at=NULL WHERE id=? AND sent_at='sending'").bind(reminder.id).run();
+        await env.DB.prepare("UPDATE reminders SET status='cancelled',sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
         continue;
       }
       const lines = rows.results.map(item =>
@@ -233,10 +233,10 @@ async function deliverTelegramReminders(env) {
         "Ответственный: " + reminder.userName + "\n" + lines.join("\n") +
         "\n\nОткройте MATSUO ADD PLANNER и вручную отметьте публикацию.";
       await sendTelegramMessage(env, reminder.telegram_id, message.slice(0, 3900));
-      await env.DB.prepare("UPDATE reminders SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sent_at='sending'").bind(reminder.id).run();
+      await env.DB.prepare("UPDATE reminders SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
       sent++;
     } catch (error) {
-      await env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE id=? AND sent_at='sending'").bind(reminder.id).run();
+      await env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
       failed++;
     }
   }
