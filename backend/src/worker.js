@@ -223,6 +223,102 @@ async function handle(request, env) {
     const rows = await env.DB.prepare("SELECT id,name,short_code AS shortCode FROM projects WHERE is_active=1 ORDER BY name").all();
     return response({ ok: true, projects: rows.results || [] }, 200, headers);
   }
+  const scheduleMatch = path.match(/^\/api\/v1\/schedule-items\/([^/]+)$/);
+  if (scheduleMatch && method === "PATCH") {
+    const auth = await requirePermission(request, env, "calendar.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request);
+    if (!body || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 1) {
+      return error("VALIDATION_ERROR", "Ожидаемая версия записи обязательна", 400, headers);
+    }
+    const allowedKeys = ["projectId", "placement", "materialType", "assigneeId", "reason", "expectedVersion"];
+    if (Object.keys(body).some(key => !allowedKeys.includes(key))) {
+      return error("VALIDATION_ERROR", "Запрос содержит неподдерживаемые поля", 400, headers);
+    }
+    const hasProject = Object.prototype.hasOwnProperty.call(body, "projectId");
+    const hasPlacement = Object.prototype.hasOwnProperty.call(body, "placement");
+    const hasMaterial = Object.prototype.hasOwnProperty.call(body, "materialType");
+    const hasAssignee = Object.prototype.hasOwnProperty.call(body, "assigneeId");
+    if (!hasProject && !hasPlacement && !hasMaterial && !hasAssignee) {
+      return error("VALIDATION_ERROR", "Не указано ни одного поля для изменения", 400, headers);
+    }
+    if (body.reason !== undefined && (typeof body.reason !== "string" || body.reason.length > 500)) {
+      return error("VALIDATION_ERROR", "Причина не должна превышать 500 символов", 400, headers);
+    }
+    const itemId = decodeURIComponent(scheduleMatch[1]);
+    const current = await env.DB.prepare("SELECT id,project_id,scheduled_date,placement,material_type,assignee_id,original_assignee_id,assignment_locked,version FROM schedule_items WHERE id=?")
+      .bind(itemId).first();
+    if (!current) return error("NOT_FOUND", "Запись календаря не найдена", 404, headers);
+    if (current.version !== body.expectedVersion) {
+      return error("VERSION_CONFLICT", "Запись уже изменена другим пользователем. Обновите календарь.", 409, headers);
+    }
+    let projectId = current.project_id;
+    let placement = current.placement;
+    let materialType = current.material_type;
+    let assigneeId = current.assignee_id;
+    if (hasProject) {
+      if (typeof body.projectId !== "string" || !body.projectId.trim()) return error("VALIDATION_ERROR", "Некорректный проект", 400, headers);
+      const project = await env.DB.prepare("SELECT id FROM projects WHERE id=? AND is_active=1").bind(body.projectId).first();
+      if (!project) return error("INVALID_PROJECT", "Проект не найден или отключён", 400, headers);
+      projectId = project.id;
+    }
+    if (hasPlacement) {
+      if (!["story", "feed"].includes(body.placement)) return error("INVALID_PLACEMENT", "Размещение должно быть story или feed", 400, headers);
+      placement = body.placement;
+    }
+    if (hasMaterial) {
+      if (!["banner", "video", "adbanner", "photo"].includes(body.materialType)) return error("INVALID_MATERIAL_TYPE", "Недопустимый формат материала", 400, headers);
+      materialType = body.materialType;
+    }
+    if (!((placement === "story" && ["banner", "video"].includes(materialType)) ||
+          (placement === "feed" && ["adbanner", "photo"].includes(materialType))) {
+      return error("FORMAT_MISMATCH", "Для Stories доступны баннер и видео, для Feed — рекламный баннер и фото", 400, headers);
+    }
+    if (hasAssignee) {
+      if (body.assigneeId !== null && (typeof body.assigneeId !== "string" || !body.assigneeId.trim())) {
+        return error("VALIDATION_ERROR", "Некорректный ответственный", 400, headers);
+      }
+      if (body.assigneeId !== null) {
+        const assignee = await env.DB.prepare("SELECT id FROM users WHERE id=? AND is_active=1").bind(body.assigneeId).first();
+        if (!assignee) return error("INVALID_ASSIGNEE", "Участник не найден или отключён", 400, headers);
+      }
+      assigneeId = body.assigneeId;
+    }
+    const oldValues = {
+      projectId: current.project_id, placement: current.placement, materialType: current.material_type,
+      assigneeId: current.assignee_id, assignmentLocked: !!current.assignment_locked, version: current.version
+    };
+    const newValues = {
+      projectId, placement, materialType, assigneeId, assignmentLocked: true, version: current.version + 1
+    };
+    const assignments = [];
+    const values = [];
+    if (hasProject) { assignments.push("project_id=?"); values.push(projectId); }
+    if (hasPlacement) { assignments.push("placement=?"); values.push(placement); }
+    if (hasMaterial) { assignments.push("material_type=?"); values.push(materialType); }
+    if (hasAssignee) {
+      assignments.push("original_assignee_id=COALESCE(original_assignee_id,assignee_id)");
+      assignments.push("assignee_id=?");
+      values.push(assigneeId);
+    }
+    assignments.push("assignment_locked=1");
+    assignments.push("version=version+1");
+    assignments.push("updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+    const updateSql = "UPDATE schedule_items SET " + assignments.join(",") + " WHERE id=? AND version=?";
+    const historySql = "INSERT INTO schedule_item_history(id,schedule_item_id,actor_user_id,change_type,old_values_json,new_values_json,reason) SELECT ?,?,?, 'manual_update',?,?,? WHERE EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=?)";
+    const auditSql = "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'schedule.manual_update','schedule_item',?,? WHERE EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=?)";
+    const batch = await env.DB.batch([
+      env.DB.prepare(updateSql).bind(...values, itemId, body.expectedVersion),
+      env.DB.prepare(historySql).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason || null, itemId, body.expectedVersion + 1),
+      env.DB.prepare(auditSql).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason || null }), itemId, body.expectedVersion + 1)
+    ]);
+    if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
+      return error("VERSION_CONFLICT", "Запись уже изменена другим пользователем. Обновите календарь.", 409, headers);
+    }
+    return response({ ok: true, item: { id: itemId, ...newValues } }, 200, headers);
+  }
   if (path === "/api/v1/calendar" && method === "GET") {
     const auth = await requirePermission(request, env, "calendar.view", headers);
     if (auth.response) return auth.response;
