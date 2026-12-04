@@ -56,13 +56,14 @@
 | POST | `/api/v1/auth/logout` | Завершение текущей сессии | авторизованный |
 | GET | `/api/v1/auth/me` | Профиль, роли и эффективные разрешения | авторизованный |
 | GET | `/api/v1/projects` | Активные проекты | `calendar.view` |
+| GET | `/api/v1/users/assignees` | Список активных участников для назначения в календаре | `calendar.manage` |
 
 ### Календарь и назначения
 | Метод | Путь | Назначение | Разрешение |
 |---|---|---|---|
 | GET | `/api/v1/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | План, назначения, материалы и статусы за диапазон | `calendar.view` |
 | POST | `/api/v1/calendar/generate` | Идемпотентно создать недостающие слоты по утверждённому 14-дневному циклу с якорем 2026-12-01; тело `{from,to}` | `calendar.manage` |
-| PATCH | `/api/v1/schedule-items/{id}` | Изменить проект/формат/ответственного; ручное изменение блокирует ротацию | `calendar.manage` |
+| PATCH | `/api/v1/schedule-items/{id}` | Изменить проект/формат/ответственного; назначение ответственного переводит `planned` в `assigned`, снятие ответственного возвращает `assigned` в `planned`; ручное изменение блокирует ротацию | `calendar.manage` |
 | POST | `/api/v1/schedule-items/{id}/transfer` | Передать задачу другому участнику с причиной и историей | `tasks.transfer` |
 | POST | `/api/v1/schedule-items/{id}/status` | Перевести задачу из «Запланировано» в «Отправлено» или отменить с причиной; ручное подтверждение публикации | `tasks.update_status` / `tasks.confirm_publish` |
 | POST | `/api/v1/schedule-items/{id}/confirm-publication` | Только ручное подтверждение «Опубликовано» | `tasks.confirm_publish` |
