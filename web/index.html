@@ -273,7 +273,7 @@ function renderCalendar(){
  }
  $('#days').innerHTML=out;
  document.querySelectorAll('.day').forEach(el=>{
-  const activate=async()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);const changedMonth=selected.getMonth()!==view.getMonth()||selected.getFullYear()!==view.getFullYear();if(changedMonth)view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();if(authUser)try{if(changedMonth)await loadServerCalendar();await loadServerMaterials(k)}catch(error){toast(error.message)}};
+  const activate=async()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);const changedMonth=selected.getMonth()!==view.getMonth()||selected.getFullYear()!==view.getFullYear();if(changedMonth)view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();if(authUser)try{if(changedMonth)await loadServerCalendar();await loadServerMaterials(k);await loadWorkdayStatus(k)}catch(error){toast(error.message)}};
   el.addEventListener('click',activate);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}});
  });
 }
@@ -390,12 +390,26 @@ $('#materialForm').addEventListener('submit',async e=>{
 $('#deleteBtn').onclick=async()=>{if(!editing)return;const old=materials.find(m=>m.id===editing);if(authUser&&old?.remote){try{await apiRequest('/materials/'+encodeURIComponent(editing),{method:'DELETE'});materials=materials.filter(m=>m.id!==editing);await loadServerMaterials(old.date);closeModal();renderDetail();toast('Материал удалён с сервера')}catch(error){toast(error.message)}return}materials=materials.filter(m=>m.id!==editing);await persist();closeModal();renderCalendar();renderDetail();toast('Материал удалён')};
 $('#close').onclick=closeModal;$('#cancel').onclick=closeModal;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()});
 $('#addBtn').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addDay').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addStory').onclick=()=>openModal(null,{date:keyDate(selected),placement:'story'});$('#addFeed').onclick=()=>openModal(null,{date:keyDate(selected),placement:'feed'});
-$('#prev').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#next').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#todayBtn').onclick=async()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();if(authUser){await loadServerCalendar();await loadServerMaterials(keyDate(selected))}$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
+$('#prev').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#next').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#todayBtn').onclick=async()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();if(authUser){await loadServerCalendar();await loadServerMaterials(keyDate(selected));await loadWorkdayStatus(keyDate(selected))}$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
 $('#doneBtn').onclick=async()=>{const k=keyDate(selected);if(completed[k]){toast('Для отмены отметки дважды нажмите на ячейку дня.');return}completed[k]=true;await persist();renderCalendar();renderDetail();toast('День отмечен как завершённый')};
 let pendingUndo=null;function closeConfirm(){$('#confirmModal').classList.remove('open');pendingUndo=null}
 $('#confirmClose').onclick=closeConfirm;$('#keepDone').onclick=closeConfirm;$('#confirmModal').addEventListener('click',e=>{if(e.target===$('#confirmModal'))closeConfirm()});
 $('#undoDone').onclick=async()=>{if(pendingUndo){delete completed[pendingUndo];await persist();if(pendingUndo===keyDate(selected))renderDetail();renderCalendar();toast('Отметка о рассылке отменена')}closeConfirm()};
 document.addEventListener('click',async e=>{
+ const workdayButton=e.target.closest('[data-workday-action]');
+ if(workdayButton){
+  const date=workdayButton.dataset.workdayDate,action=workdayButton.dataset.workdayAction;
+  workdayButton.disabled=true;
+  if(action==='close'){
+   try{await apiRequest('/workdays/'+date+'/close',{method:'POST',body:JSON.stringify({})});await loadWorkdayStatus(date);toast('Рабочий день закрыт')}
+   catch(error){workdayButton.disabled=false;toast(error.message)}
+  }else if(action==='reopen'){
+   pendingWorkdayReopen={date,version:Number(workdayButton.dataset.version)};
+   $('#workdayReopenReason').value='';$('#workdayReopenModal').classList.add('open');
+   workdayButton.disabled=false;
+  }
+  return;
+ }
  const taskButton=e.target.closest('[data-task-action]');
  if(taskButton){
   const taskId=taskButton.dataset.taskId,version=Number(taskButton.dataset.version),action=taskButton.dataset.taskAction;
@@ -501,6 +515,40 @@ async function loadServerCalendar(){
  renderCalendar();renderDetail();
  if(!generated&&!(result.items||[]).length)toast('Серверный календарь пуст: для создания плана нужны права управления календарём.');
 }
+async function loadWorkdayStatus(date){
+ const state=$('#workdayState');
+ if(!authUser){state.textContent='Рабочий день хранится локально до подключения сервера.';return}
+ const result=await apiRequest('/workdays?from='+encodeURIComponent(date)+'&to='+encodeURIComponent(date));
+ const item=(result.workdays||[])[0]||null;
+ if(!item){
+  state.innerHTML='Рабочий день открыт'+(hasPermission('calendar.manage')?' <button data-workday-action="close" data-workday-date="'+safeText(date)+'">Закрыть день</button>':'');
+  return;
+ }
+ if(item.status==='closed'){
+  const report=item.report||{};
+  const total=report.totals?.tasks??0,published=report.totals?.published??0;
+  state.innerHTML='Рабочий день закрыт · задач: '+total+' · опубликовано: '+published+
+   (hasPermission('archive.manage')?' <button data-workday-action="reopen" data-workday-date="'+safeText(date)+'" data-version="'+item.version+'">Открыть снова</button>':'');
+ }else{
+  state.innerHTML='Рабочий день повторно открыт'+(hasPermission('calendar.manage')?' <button data-workday-action="close" data-workday-date="'+safeText(date)+'">Закрыть день</button>':'');
+ }
+}
+let pendingWorkdayReopen=null;
+function closeWorkdayReopen(){pendingWorkdayReopen=null;$('#workdayReopenModal').classList.remove('open')}
+$('#workdayReopenClose').onclick=closeWorkdayReopen;
+$('#workdayReopenCancel').onclick=closeWorkdayReopen;
+$('#workdayReopenModal').addEventListener('click',event=>{if(event.target===$('#workdayReopenModal'))closeWorkdayReopen()});
+$('#workdayReopenForm').addEventListener('submit',async event=>{
+ event.preventDefault();if(!pendingWorkdayReopen)return;
+ const reason=$('#workdayReopenReason').value.trim();
+ if(!reason){toast('Укажите причину повторного открытия');return}
+ const button=$('#workdayReopenForm button[type=submit]');button.disabled=true;
+ try{
+  await apiRequest('/workdays/'+pendingWorkdayReopen.date+'/reopen',{method:'POST',body:JSON.stringify({reason,expectedVersion:pendingWorkdayReopen.version})});
+  const date=pendingWorkdayReopen.date;closeWorkdayReopen();await loadWorkdayStatus(date);toast('Рабочий день повторно открыт');
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false}
+});
 async function loadServerMaterials(date){
  if(!authUser)return;
  const result=await apiRequest('/materials?date='+encodeURIComponent(date));
@@ -549,7 +597,7 @@ async function connectAccount(){
   $('#reminderSaveState').textContent='Вход выполнен, но API напоминаний пока не готово: '+error.message;
   $('#reminderCenterState').textContent='Ожидает настройки сервера';
  }
- try{await loadServerCalendar();await loadServerMaterials(keyDate(selected))}catch(error){toast('Не удалось загрузить серверные данные: '+error.message)}
+ try{await loadServerCalendar();await loadServerMaterials(keyDate(selected));await loadWorkdayStatus(keyDate(selected))}catch(error){toast('Не удалось загрузить серверные данные: '+error.message)}
  try{await loadUserManagement()}catch(error){$('#userManagement').hidden=true;toast('Не удалось загрузить список участников: '+error.message)}
 }
 $('#ownerSetupForm').addEventListener('submit',async event=>{
