@@ -399,6 +399,226 @@ async function handle(request, env) {
     const rows = await env.DB.prepare("SELECT id,name,short_code AS shortCode FROM projects WHERE is_active=1 ORDER BY name").all();
     return response({ ok: true, projects: rows.results || [] }, 200, headers);
   }
+
+  if (path === "/api/v1/files" && method === "POST") {
+    const auth = await requirePermission(request, env, "materials.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    const body = await readJson(request);
+    const allowedTypes = ["image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","video/quicktime"];
+    const name = typeof body?.fileName === "string" ? body.fileName.split(/[\\/]/).pop().replace(/[\\u0000-\\u001f\\u007f]/g, "").trim().slice(0,255) : "";
+    if (!name || !allowedTypes.includes(body?.contentType) || !Number.isInteger(body?.size) || body.size < 1 || body.size > 150 * 1024 * 1024) {
+      return error("INVALID_FILE", "Допустимы изображения и видео до 150 МБ", 400, headers);
+    }
+    const uploadId = id();
+    const key = "private/" + auth.user.id + "/" + uploadId;
+    await env.DB.prepare(
+      "INSERT INTO file_uploads(id,uploader_user_id,r2_key,original_name,declared_content_type,expected_size_bytes,expires_at) VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 minutes'))"
+    ).bind(uploadId, auth.user.id, key, name, body.contentType, body.size).run();
+    await audit(env.DB, auth.user.id, "file.upload_started", "file_upload", uploadId, { fileName: name, size: body.size });
+    return response({ ok: true, uploadId, uploadUrl: "/api/v1/files/" + uploadId + "/content" }, 201, headers);
+  }
+
+  const fileContentMatch = path.match(/^\\/api\\/v1\\/files\\/([^/]+)\\/content$/);
+  if (fileContentMatch && method === "PUT") {
+    const auth = await requirePermission(request, env, "materials.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    const uploadId = decodeURIComponent(fileContentMatch[1]);
+    const upload = await env.DB.prepare(
+      "SELECT id,r2_key,original_name,declared_content_type,expected_size_bytes FROM file_uploads WHERE id=? AND uploader_user_id=? AND status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    ).bind(uploadId, auth.user.id).first();
+    if (!upload) return error("UPLOAD_NOT_FOUND", "Загрузка не найдена или срок её действия истёк", 404, headers);
+    if (!request.body) return error("EMPTY_FILE", "Файл не содержит данных", 400, headers);
+    const incomingType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    const incomingLength = Number(request.headers.get("Content-Length") || upload.expected_size_bytes);
+    if (incomingType !== upload.declared_content_type || incomingLength !== upload.expected_size_bytes) {
+      return error("FILE_METADATA_MISMATCH", "Тип или размер файла не совпадает с заявленными данными", 400, headers);
+    }
+    const object = await env.FILES.put(upload.r2_key, request.body, {
+      httpMetadata: { contentType: upload.declared_content_type },
+      customMetadata: { originalName: upload.original_name, uploadedBy: auth.user.id }
+    });
+    if (!object || object.size !== upload.expected_size_bytes) {
+      await env.FILES.delete(upload.r2_key);
+      await env.DB.prepare("UPDATE file_uploads SET status='failed',failure_code='SIZE_MISMATCH' WHERE id=? AND status='pending'").bind(uploadId).run();
+      return error("FILE_SIZE_MISMATCH", "Фактический размер файла не совпадает с заявленным", 400, headers);
+    }
+    const fileId = id();
+    const saved = await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO files(id,r2_key,original_name,content_type,size_bytes,uploaded_by) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM file_uploads WHERE id=? AND uploader_user_id=? AND status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+      ).bind(fileId, upload.r2_key, upload.original_name, upload.declared_content_type, object.size, auth.user.id, uploadId, auth.user.id),
+      env.DB.prepare(
+        "UPDATE file_uploads SET status='uploaded',file_id=?,actual_content_type=?,actual_size_bytes=?,uploaded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND uploader_user_id=? AND status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(fileId, upload.declared_content_type, object.size, uploadId, auth.user.id)
+    ]);
+    if (!saved[0]?.meta?.changes || !saved[1]?.meta?.changes) {
+      await env.FILES.delete(upload.r2_key);
+      await env.DB.prepare("UPDATE file_uploads SET status='failed',failure_code='UPLOAD_RACE' WHERE id=? AND status='pending'").bind(uploadId).run();
+      return error("UPLOAD_CONFLICT", "Загрузка уже завершилась или была отменена", 409, headers);
+    }
+    await audit(env.DB, auth.user.id, "file.uploaded", "file", fileId, { uploadId, size: object.size });
+    return response({ ok: true, fileId, fileName: upload.original_name, contentType: upload.declared_content_type, size: object.size }, 201, headers);
+  }
+
+  const fileContentGetMatch = path.match(/^\\/api\\/v1\\/files\\/([^/]+)\\/content$/);
+  if (fileContentGetMatch && method === "GET") {
+    const auth = await requirePermission(request, env, "files.download", headers);
+    if (auth.response) return auth.response;
+    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    const fileId = decodeURIComponent(fileContentGetMatch[1]);
+    const file = await env.DB.prepare("SELECT id,r2_key,original_name,content_type,size_bytes FROM files WHERE id=?").bind(fileId).first();
+    if (!file) return error("NOT_FOUND", "Файл не найден", 404, headers);
+    const object = await env.FILES.get(file.r2_key);
+    if (!object) return error("FILE_OBJECT_MISSING", "Файл отсутствует в хранилище", 404, headers);
+    return new Response(object.body, { status: 200, headers: {
+      ...headers, "content-type": file.content_type, "content-length": String(file.size_bytes),
+      "content-disposition": "inline; filename*=UTF-8''" + encodeURIComponent(file.original_name),
+      "cache-control": "private, no-store", "x-content-type-options": "nosniff"
+    }});
+  }
+
+  const fileMatch = path.match(/^\\/api\\/v1\\/files\\/([^/]+)$/);
+  if (fileMatch && method === "DELETE") {
+    const auth = await requirePermission(request, env, "materials.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    const fileId = decodeURIComponent(fileMatch[1]);
+    const file = await env.DB.prepare("SELECT id,r2_key FROM files WHERE id=?").bind(fileId).first();
+    if (!file) return error("NOT_FOUND", "Файл не найден", 404, headers);
+    const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM materials WHERE file_id=?").bind(fileId).first();
+    if (usage?.count) return error("FILE_IN_USE", "Файл используется материалом. Удалите или замените материал.", 409, headers);
+    await env.FILES.delete(file.r2_key);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE file_id=?").bind(fileId),
+      env.DB.prepare("DELETE FROM files WHERE id=?").bind(fileId)
+    ]);
+    await audit(env.DB, auth.user.id, "file.deleted", "file", fileId);
+    return response({ ok: true }, 200, headers);
+  }
+
+  if (path === "/api/v1/materials" && method === "GET") {
+    const auth = await requirePermission(request, env, "materials.view", headers);
+    if (auth.response) return auth.response;
+    const date = url.searchParams.get("date") || "";
+    if (date && !validDate(date)) return error("VALIDATION_ERROR", "Некорректная дата", 400, headers);
+    const rows = await env.DB.prepare(
+      "SELECT m.id,m.scheduled_date AS date,m.project_id AS projectId,p.name AS project,m.placement,m.material_type AS materialType,m.ad_text AS adText,m.file_id AS fileId,f.original_name AS fileName,f.content_type AS contentType,f.size_bytes AS size FROM materials m JOIN projects p ON p.id=m.project_id LEFT JOIN files f ON f.id=m.file_id WHERE (?='' OR m.scheduled_date=?) ORDER BY m.scheduled_date,m.placement,p.name"
+    ).bind(date, date).all();
+    return response({ ok: true, materials: rows.results || [] }, 200, headers);
+  }
+
+  if (path === "/api/v1/materials" && method === "POST") {
+    const auth = await requirePermission(request, env, "materials.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request);
+    if (!body || !validDate(body.date) || !["story","feed"].includes(body.placement) ||
+        !["banner","video","adbanner","photo"].includes(body.materialType) || typeof body.projectId !== "string" ||
+        typeof body.fileId !== "string" || !body.fileId.trim()) {
+      return error("VALIDATION_ERROR", "Укажите дату, проект, размещение, формат и загруженный файл", 400, headers);
+    }
+    if (!((body.placement === "story" && ["banner","video"].includes(body.materialType)) ||
+          (body.placement === "feed" && ["adbanner","photo"].includes(body.materialType)))) {
+      return error("FORMAT_MISMATCH", "Для Stories доступны баннер и видео, для Feed — рекламный баннер и фото", 400, headers);
+    }
+    const adText = typeof body.adText === "string" ? body.adText.trim() : "";
+    if (body.placement === "feed" && !adText) return error("AD_TEXT_REQUIRED", "Для Feed обязателен рекламный текст", 400, headers);
+    const project = await env.DB.prepare("SELECT id FROM projects WHERE id=? AND is_active=1").bind(body.projectId).first();
+    if (!project) return error("INVALID_PROJECT", "Проект не найден или отключён", 400, headers);
+    const file = await env.DB.prepare("SELECT id,content_type FROM files WHERE id=?").bind(body.fileId).first();
+    if (!file) return error("INVALID_FILE", "Файл не найден или ещё не загружен", 400, headers);
+    const isImage = file.content_type.startsWith("image/");
+    const isVideo = file.content_type.startsWith("video/");
+    if ((body.placement === "feed" && !isImage) ||
+        (body.placement === "story" && body.materialType === "banner" && !isImage) ||
+        (body.placement === "story" && body.materialType === "video" && !isVideo)) {
+      return error("FILE_FORMAT_MISMATCH", "Тип файла не соответствует выбранному формату размещения", 400, headers);
+    }
+    const materialId = id();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO materials(id,project_id,placement,material_type,ad_text,file_id,scheduled_date,created_by) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(materialId, body.projectId, body.placement, body.materialType, adText, body.fileId, body.date, auth.user.id),
+      env.DB.prepare("UPDATE schedule_items SET material_id=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE scheduled_date=? AND project_id=? AND placement=? AND material_type=? AND status NOT IN ('published','cancelled')")
+        .bind(materialId, body.date, body.projectId, body.placement, body.materialType),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'material.created','material',?,?)")
+        .bind(id(), auth.user.id, materialId, JSON.stringify({ date: body.date, projectId: body.projectId, placement: body.placement, materialType: body.materialType, fileId: body.fileId }))
+    ]);
+    return response({ ok: true, material: { id: materialId, date: body.date, projectId: body.projectId, placement: body.placement, materialType: body.materialType, adText, fileId: body.fileId } }, 201, headers);
+  }
+
+  const materialMatch = path.match(/^\\/api\\/v1\\/materials\\/([^/]+)$/);
+  if (materialMatch && method === "PATCH") {
+    const auth = await requirePermission(request, env, "materials.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const materialId = decodeURIComponent(materialMatch[1]);
+    const current = await env.DB.prepare("SELECT id,scheduled_date,project_id,placement,material_type,ad_text,file_id FROM materials WHERE id=?").bind(materialId).first();
+    if (!current) return error("NOT_FOUND", "Материал не найден", 404, headers);
+    const body = await readJson(request);
+    if (!body) return error("VALIDATION_ERROR", "Некорректные данные материала", 400, headers);
+    const date = body.date ?? current.scheduled_date;
+    const projectId = body.projectId ?? current.project_id;
+    const placement = body.placement ?? current.placement;
+    const materialType = body.materialType ?? current.material_type;
+    const adText = body.adText === undefined ? current.ad_text : String(body.adText).trim();
+    const fileId = body.fileId ?? current.file_id;
+    if (!validDate(date) || !["story","feed"].includes(placement) ||
+        !((placement === "story" && ["banner","video"].includes(materialType)) ||
+          (placement === "feed" && ["adbanner","photo"].includes(materialType))) ||
+        (placement === "feed" && !adText)) return error("VALIDATION_ERROR", "Проверьте дату, формат и рекламный текст", 400, headers);
+    const project = await env.DB.prepare("SELECT id FROM projects WHERE id=? AND is_active=1").bind(projectId).first();
+    const file = await env.DB.prepare("SELECT id,content_type FROM files WHERE id=?").bind(fileId).first();
+    if (!project || !file) return error("INVALID_REFERENCE", "Проект или файл не найден", 400, headers);
+    const isImage = file.content_type.startsWith("image/"), isVideo = file.content_type.startsWith("video/");
+    if ((placement === "feed" && !isImage) || (placement === "story" && materialType === "banner" && !isImage) ||
+        (placement === "story" && materialType === "video" && !isVideo)) return error("FILE_FORMAT_MISMATCH", "Тип файла не соответствует выбранному формату размещения", 400, headers);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE materials SET scheduled_date=?,project_id=?,placement=?,material_type=?,ad_text=?,file_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+        .bind(date, projectId, placement, materialType, adText, fileId, materialId),
+      env.DB.prepare("UPDATE schedule_items SET material_id=NULL,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE material_id=?")
+        .bind(materialId),
+      env.DB.prepare("UPDATE schedule_items SET material_id=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE scheduled_date=? AND project_id=? AND placement=? AND material_type=? AND status NOT IN ('published','cancelled')")
+        .bind(materialId, date, projectId, placement, materialType),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'material.updated','material',?,?)")
+        .bind(id(), auth.user.id, materialId, JSON.stringify({ date, projectId, placement, materialType, fileId }))
+    ]);
+    return response({ ok: true, material: { id: materialId, date, projectId, placement, materialType, adText, fileId } }, 200, headers);
+  }
+
+  if (materialMatch && method === "DELETE") {
+    const auth = await requirePermission(request, env, "materials.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const materialId = decodeURIComponent(materialMatch[1]);
+    const current = await env.DB.prepare("SELECT id,file_id FROM materials WHERE id=?").bind(materialId).first();
+    if (!current) return error("NOT_FOUND", "Материал не найден", 404, headers);
+    await env.DB.prepare("DELETE FROM materials WHERE id=?").bind(materialId).run();
+    if (current.file_id) {
+      const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM materials WHERE file_id=?").bind(current.file_id).first();
+      if (!usage?.count) {
+        const file = await env.DB.prepare("SELECT id,r2_key FROM files WHERE id=?").bind(current.file_id).first();
+        if (file && env.FILES) await env.FILES.delete(file.r2_key);
+        if (file) await env.DB.batch([
+          env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE file_id=?").bind(current.file_id),
+          env.DB.prepare("DELETE FROM files WHERE id=?").bind(current.file_id)
+        ]);
+      }
+    }
+    await audit(env.DB, auth.user.id, "material.deleted", "material", materialId);
+    return response({ ok: true }, 200, headers);
+  }
+
   const scheduleMatch = path.match(/^\/api\/v1\/schedule-items\/([^/]+)$/);
   if (scheduleMatch && method === "PATCH") {
     const auth = await requirePermission(request, env, "calendar.manage", headers);
