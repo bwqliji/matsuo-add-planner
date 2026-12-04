@@ -99,8 +99,12 @@ R2 bucket закрытый. Не выдавать постоянные публ�
 |---|---|---|---|
 | POST | `/api/v1/workdays/{date}/close` | Закрыть рабочий день и зафиксировать отчёт | `calendar.manage` |
 | POST | `/api/v1/workdays/{date}/reopen` | Отменить закрытие с причиной и аудитом | Owner/Admin с соответствующим разрешением |
-| GET | `/api/v1/users` | Список участников | `users.manage` |
-| PATCH | `/api/v1/users/{id}/permissions` | Настроить индивидуальные разрешения | `roles.manage` |
+| GET | `/api/v1/users` | Список участников и ролей | `users.manage` |
+| POST | `/api/v1/users` | Создать участника с ролью admin/moderator/member | `users.manage`; admin — дополнительно `roles.manage` |
+| PATCH | `/api/v1/users/{id}` | Изменить имя, активность или сбросить пароль | `users.manage` |
+| PATCH | `/api/v1/users/{id}/role` | Изменить роль, кроме Owner | `roles.manage` |
+| GET/PATCH | `/api/v1/users/{id}/permissions` | Просмотреть/изменить индивидуальные allow/deny overrides | `roles.manage` |
+| GET | `/api/v1/permissions` | Каталог системных разрешений | `roles.manage` |
 | GET | `/api/v1/statistics?month=YYYY-MM` | Статистика | `statistics.view` |
 | GET | `/api/v1/audit?from=...&to=...` | История действий | `audit.view` |
 
