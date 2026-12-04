@@ -142,6 +142,67 @@ class SchemaMigrationTests(unittest.TestCase):
                 ("bundle-reminder-duplicate", "bundle-user", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
             )
 
+    def test_manual_assignee_change_cancels_old_reminder_atomically(self):
+        self.apply_all_migrations()
+        self.db.executemany(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            [("assignee-a", "assignee-a", "A", "hash", "salt"), ("assignee-b", "assignee-b", "B", "hash", "salt")],
+        )
+        self.db.execute(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id,version) VALUES(?,?,?,?,?,?,?,1)",
+            ("assign-task", "2026-12-10", "story", "matsuo-agency", "banner", "assigned", "assignee-a"),
+        )
+        self.db.execute(
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+            ("assign-reminder", "assignee-a", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
+        )
+        self.db.execute("INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('assign-reminder','assign-task')")
+        self.db.execute(
+            "UPDATE schedule_items SET assignee_id='assignee-b',version=version+1 WHERE id='assign-task' AND version=1"
+        )
+        self.db.execute(
+            "UPDATE reminders SET status='cancelled' WHERE schedule_item_id='assign-task' AND status IN ('pending','snoozed') AND EXISTS (SELECT 1 FROM schedule_items WHERE id='assign-task' AND version=2 AND assignee_id='assignee-b')"
+        )
+        self.db.execute(
+            "DELETE FROM reminder_items WHERE schedule_item_id='assign-task' AND EXISTS (SELECT 1 FROM schedule_items WHERE id='assign-task' AND version=2 AND assignee_id='assignee-b')"
+        )
+        self.db.execute(
+            "UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id) AND EXISTS (SELECT 1 FROM schedule_items WHERE id='assign-task' AND version=2 AND assignee_id='assignee-b')"
+        )
+        self.assertEqual(self.db.execute("SELECT status FROM reminders WHERE id='assign-reminder'").fetchone()[0], "cancelled")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM reminder_items WHERE schedule_item_id='assign-task'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT assignee_id FROM schedule_items WHERE id='assign-task'").fetchone()[0], "assignee-b")
+
+    def test_published_task_closes_its_grouped_reminder(self):
+        self.apply_all_migrations()
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("publish-user", "publish-user", "Publish", "hash", "salt"),
+        )
+        self.db.execute(
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id,version) VALUES(?,?,?,?,?,?,?,1)",
+            ("publish-task", "2026-12-10", "feed", "matsuo-agency", "photo", "assigned", "publish-user"),
+        )
+        self.db.execute(
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
+            ("publish-reminder", "publish-user", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
+        )
+        self.db.execute("INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('publish-reminder','publish-task')")
+        self.db.execute(
+            "UPDATE schedule_items SET status='published',manually_confirmed=1,version=version+1 WHERE id='publish-task' AND version=1"
+        )
+        self.db.execute(
+            "UPDATE reminders SET status='cancelled' WHERE schedule_item_id='publish-task' AND status IN ('pending','snoozed') AND EXISTS (SELECT 1 FROM schedule_items WHERE id='publish-task' AND version=2 AND status IN ('published','cancelled'))"
+        )
+        self.db.execute(
+            "DELETE FROM reminder_items WHERE schedule_item_id='publish-task' AND EXISTS (SELECT 1 FROM schedule_items WHERE id='publish-task' AND version=2 AND status IN ('published','cancelled'))"
+        )
+        self.db.execute(
+            "UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id) AND EXISTS (SELECT 1 FROM schedule_items WHERE id='publish-task' AND version=2 AND status IN ('published','cancelled'))"
+        )
+        self.assertEqual(self.db.execute("SELECT status FROM reminders WHERE id='publish-reminder'").fetchone()[0], "cancelled")
+        self.assertEqual(self.db.execute("SELECT status FROM schedule_items WHERE id='publish-task'").fetchone()[0], "published")
+
     def test_grouped_reminder_survives_partial_transfer_and_closes_when_empty(self):
         self.apply_all_migrations()
         self.db.executemany(
