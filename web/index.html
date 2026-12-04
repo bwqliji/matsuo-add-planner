@@ -38,6 +38,14 @@
 .reminder-auth form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .reminder-auth input{background:#100c10;border:1px solid #563542;color:var(--text);padding:10px 11px;border-radius:2px;min-width:0;width:150px}
 .reminder-auth .primary,.reminder-auth button{min-height:38px}
+.reminder-setup{padding:14px 18px;border-bottom:1px solid var(--line);background:#1b1219}
+.reminder-setup h3{margin:0 0 7px;font:600 19px 'Cormorant Garamond',serif;color:var(--gold)}
+.reminder-setup p{margin:0 0 10px;font-size:10px;line-height:1.6;color:var(--muted)}
+.reminder-setup form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.reminder-setup input{min-width:0;width:100%;background:#100c10;border:1px solid #563542;color:var(--text);padding:10px 11px;border-radius:2px}
+.reminder-setup button{min-height:40px}
+.reminder-setup .wide{grid-column:1/-1}
+@media(max-width:760px){.reminder-setup form{grid-template-columns:1fr}.reminder-setup .wide{grid-column:auto}}
 .reminder-auth-state{font-size:10px;color:var(--muted)}
 .reminder-center{padding:14px 18px 18px;border-top:1px solid var(--line)}
 .reminder-center-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
@@ -90,7 +98,19 @@
 </section>
 <section class="reminder-panel" id="reminderPanel">
  <div class="reminder-head"><div><div class="eyebrow">PERSONAL SETTINGS / 通知</div><h2>Напоминания</h2></div><small>ЧАСОВОЙ ПОЯС · EUROPE/MOSCOW</small></div>
- <div class="reminder-auth">
+ <div class="reminder-setup" id="ownerSetup" hidden>
+ <h3>Первоначальная настройка владельца</h3>
+ <p>Появится только если серверная база ещё не содержит пользователей. Секрет настройки передаётся серверу один раз и не сохраняется в браузере.</p>
+ <form id="ownerSetupForm">
+  <input id="setupDisplayName" placeholder="Имя владельца" autocomplete="name" required minlength="2" maxlength="80">
+  <input id="setupUsername" placeholder="Логин (3–32 символа)" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+">
+  <input id="setupPassword" type="password" placeholder="Пароль (не менее 12 символов)" autocomplete="new-password" required minlength="12" maxlength="200">
+  <input id="setupPasswordConfirm" type="password" placeholder="Повторите пароль" autocomplete="new-password" required minlength="12" maxlength="200">
+  <input class="wide" id="setupSecret" type="password" placeholder="Одноразовый секрет Cloudflare" autocomplete="off" required>
+  <button class="primary wide" type="submit">Создать аккаунт владельца</button>
+ </form>
+</div>
+<div class="reminder-auth">
  <div class="reminder-auth-state" id="accountState">Войдите, чтобы синхронизировать настройки и получать личные напоминания.</div>
  <form id="loginForm">
   <input id="loginUsername" name="username" autocomplete="username" placeholder="Логин" required maxlength="64">
@@ -326,7 +346,12 @@ async function connectAccount(){
  catch(error){
   authUser=null;csrfToken='';apiReady=false;
   renderReminderSettings();renderReminderCenter([]);
-  $('#reminderSaveState').textContent='Войдите для синхронизации настроек. Если вход ещё не настроен, обратитесь к владельцу проекта.';
+  $('#reminderSaveState').textContent='Войдите для синхронизации настроек. Если база ещё не настроена, здесь появится форма владельца.';
+  $('#ownerSetup').hidden=true;
+  try{
+   const health=await fetch('/api/health',{credentials:'same-origin',cache:'no-store'});
+   if(health.ok){const state=await health.json();$('#ownerSetup').hidden=state.initialized!==false;}
+  }catch(setupCheckError){}
   return;
  }
  authUser=me.user;csrfToken=me.csrfToken||'';apiReady=true;
@@ -338,6 +363,25 @@ async function connectAccount(){
   $('#reminderCenterState').textContent='Ожидает настройки сервера';
  }
 }
+$('#ownerSetupForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const username=$('#setupUsername').value.trim();
+ const displayName=$('#setupDisplayName').value.trim();
+ const password=$('#setupPassword').value;
+ const confirm=$('#setupPasswordConfirm').value;
+ const secret=$('#setupSecret').value;
+ if(password!==confirm){toast('Пароли не совпадают');return}
+ if(password.length<12){toast('Пароль должен содержать не менее 12 символов');return}
+ const button=$('#ownerSetupForm button[type=submit]');button.disabled=true;button.textContent='Создаём…';
+ try{
+  await apiRequest('/auth/bootstrap',{method:'POST',headers:{'X-Setup-Secret':secret},body:JSON.stringify({username,displayName,password})});
+  $('#loginUsername').value=username;
+  $('#setupPassword').value='';$('#setupPasswordConfirm').value='';$('#setupSecret').value='';
+  $('#ownerSetup').hidden=true;
+  toast('Аккаунт владельца создан. Теперь войдите.');
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false;button.textContent='Создать аккаунт владельца'}
+});
 $('#loginForm').addEventListener('submit',async event=>{
  event.preventDefault();
  const button=$('#loginForm button[type=submit]');button.disabled=true;button.textContent='Входим…';
@@ -363,7 +407,12 @@ $('#saveReminderSettings').addEventListener('click',async()=>{
  if(authUser){
   try{const result=await apiRequest('/reminder-settings/me',{method:'PUT',body:JSON.stringify({reminderTime:time,enabled:reminderSettings.enabled})});reminderSettings={time:result.settings.reminderTime,enabled:result.settings.enabled!==0,timezone:'Europe/Moscow'};toast('Настройки синхронизированы с аккаунтом')}
   catch(error){toast(error.message);return}
- }else{toast('Войдите в аккаунт, чтобы сохранить настройки на сервере');return}
+ }else{
+  await persist();
+  renderReminderSettings();
+  toast('Сохранено только на этом устройстве. Для серверных напоминаний войдите в аккаунт.');
+  return;
+ }
  await persist();renderReminderSettings();
 });
 $('#refreshReminders').addEventListener('click',async()=>{
