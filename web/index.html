@@ -321,15 +321,21 @@ async function loadReminderData(){
  renderReminderCenter(result.reminders||[]);
 }
 async function connectAccount(){
- try{
-  const me=await apiRequest('/auth/me');
-  authUser=me.user;csrfToken=me.csrfToken||'';apiReady=true;
-  renderReminderSettings();
-  await loadReminderData();
- }catch(error){
+ let me;
+ try{me=await apiRequest('/auth/me')}
+ catch(error){
   authUser=null;csrfToken='';apiReady=false;
   renderReminderSettings();renderReminderCenter([]);
-  $('#reminderSaveState').textContent=error.message.includes('Unauthorized')?'Войдите для синхронизации настроек.':'Сервер пока недоступен или аккаунт не авторизован.';
+  $('#reminderSaveState').textContent='Войдите для синхронизации настроек. Если вход ещё не настроен, обратитесь к владельцу проекта.';
+  return;
+ }
+ authUser=me.user;csrfToken=me.csrfToken||'';apiReady=true;
+ renderReminderSettings();
+ try{await loadReminderData()}
+ catch(error){
+  renderReminderCenter([]);
+  $('#reminderSaveState').textContent='Вход выполнен, но API напоминаний пока не готово: '+error.message;
+  $('#reminderCenterState').textContent='Ожидает настройки сервера';
  }
 }
 $('#loginForm').addEventListener('submit',async event=>{
@@ -352,7 +358,7 @@ $('#reminderEnabled').addEventListener('change',()=>{$('#reminderTime').disabled
 $('#reminderTime').addEventListener('input',()=>{$('#reminderPreviewTime').textContent=($('#reminderTime').value||'18:00')+' МСК'});
 $('#saveReminderSettings').addEventListener('click',async()=>{
  const time=$('#reminderTime').value;
- if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)){toast('Укажите корректное время по Москве.');return}
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){toast('Укажите корректное время по Москве.');return}
  reminderSettings={time,enabled:$('#reminderEnabled').checked,timezone:'Europe/Moscow'};
  if(authUser){
   try{const result=await apiRequest('/reminder-settings/me',{method:'PUT',body:JSON.stringify({reminderTime:time,enabled:reminderSettings.enabled})});reminderSettings={time:result.settings.reminderTime,enabled:result.settings.enabled!==0,timezone:'Europe/Moscow'};toast('Настройки синхронизированы с аккаунтом')}
