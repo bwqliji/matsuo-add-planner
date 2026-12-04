@@ -194,3 +194,11 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("data-workday-action=\"reopen\"", frontend)
         self.assertIn("expectedVersion:pendingWorkdayReopen.version", frontend)
 
+    def test_reporting_ui_uses_statistics_and_audit_endpoints(self):
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("async function loadStatistics()", frontend)
+        self.assertIn("apiRequest('/statistics?month='", frontend)
+        self.assertIn("async function loadAudit()", frontend)
+        self.assertIn("apiRequest('/audit?from='", frontend)
+        self.assertIn("id=\"reportingPanel\"", frontend)
+
