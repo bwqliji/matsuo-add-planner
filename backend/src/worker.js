@@ -625,6 +625,15 @@ async function handle(request, env) {
     return response({ ok: true, item: { id: itemId, status: body.status, manuallyConfirmed: !!confirmed, version: body.expectedVersion + 1 } }, 200, headers);
   }
 
+  if (path === "/api/v1/users/assignees" && method === "GET") {
+    const auth = await requirePermission(request, env, "calendar.manage", headers);
+    if (auth.response) return auth.response;
+    const users = await env.DB.prepare(
+      "SELECT id,display_name AS displayName FROM users WHERE is_active=1 ORDER BY display_name COLLATE NOCASE"
+    ).all();
+    return response({ ok: true, users: users.results || [] }, 200, headers);
+  }
+
   if (path === "/api/v1/calendar/generate" && method === "POST") {
     const auth = await requirePermission(request, env, "calendar.manage", headers);
     if (auth.response) return auth.response;
