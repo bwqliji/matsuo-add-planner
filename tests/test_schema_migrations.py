@@ -213,9 +213,9 @@ class SchemaMigrationTests(unittest.TestCase):
             ],
         )
         self.db.executemany(
-            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id) VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO schedule_items(id,scheduled_date,placement,project_id,material_type,status,assignee_id,version) VALUES(?,?,?,?,?,?,?,1)",
             [
-                ("move-task", "2026-12-10", "story", "matsuo-agency", "banner", "transferred", "new-owner"),
+                ("move-task", "2026-12-10", "story", "matsuo-agency", "banner", "assigned", "old-owner"),
                 ("stay-task", "2026-12-10", "feed", "matsuo-dispatch", "photo", "assigned", "old-owner"),
             ],
         )
@@ -223,27 +223,77 @@ class SchemaMigrationTests(unittest.TestCase):
             "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
             ("old-bundle", "old-owner", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
         )
-        self.db.execute("INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('old-bundle','stay-task')")
+        self.db.executemany(
+            "INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES(?,?)",
+            [("old-bundle", "move-task"), ("old-bundle", "stay-task")],
+        )
+
+        # Transfer the first task: the old bundle must retain its other task.
+        self.db.execute(
+            "UPDATE schedule_items SET assignee_id='new-owner',status='transferred',version=version+1 "
+            "WHERE id='move-task' AND version=1"
+        )
+        self.db.execute(
+            "DELETE FROM reminder_items WHERE schedule_item_id='move-task' "
+            "AND EXISTS (SELECT 1 FROM schedule_items WHERE id='move-task' AND version=2 "
+            "AND assignee_id='new-owner' AND status='transferred')"
+        )
+        self.db.execute(
+            "UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL "
+            "AND status IN ('pending','snoozed') "
+            "AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id) "
+            "AND EXISTS (SELECT 1 FROM schedule_items WHERE id='move-task' AND version=2 "
+            "AND assignee_id='new-owner' AND status='transferred')"
+        )
+        self.assertEqual(
+            self.db.execute("SELECT status FROM reminders WHERE id='old-bundle'").fetchone()[0],
+            "pending",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM reminder_items WHERE reminder_id='old-bundle'").fetchone()[0],
+            1,
+        )
+
+        # The new responsible person gets the transferred task in their daily bundle.
         self.db.execute(
             "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status,bundle_date) VALUES(?,?,?,?,?,?)",
             ("new-bundle", "new-owner", "ad_day", "2026-12-10T06:00:00.000Z", "pending", "2026-12-10"),
         )
-        self.db.execute("INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('new-bundle','move-task')")
+        self.db.execute(
+            "INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('new-bundle','move-task')"
+        )
         self.assertEqual(
             self.db.execute("SELECT schedule_item_id FROM reminder_items WHERE reminder_id='new-bundle'").fetchone()[0],
             "move-task",
         )
-        self.db.execute("DELETE FROM reminder_items WHERE schedule_item_id='stay-task'")
+
+        # When the last old task is transferred, the old person's bundle closes.
         self.db.execute(
-            "UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)"
+            "UPDATE schedule_items SET assignee_id='new-owner',status='transferred',version=version+1 "
+            "WHERE id='stay-task' AND version=1"
+        )
+        self.db.execute(
+            "DELETE FROM reminder_items WHERE schedule_item_id='stay-task' "
+            "AND EXISTS (SELECT 1 FROM schedule_items WHERE id='stay-task' AND version=2 "
+            "AND assignee_id='new-owner' AND status='transferred')"
+        )
+        self.db.execute(
+            "UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL "
+            "AND status IN ('pending','snoozed') "
+            "AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id) "
+            "AND EXISTS (SELECT 1 FROM schedule_items WHERE id='stay-task' AND version=2 "
+            "AND assignee_id='new-owner' AND status='transferred')"
+        )
+        self.db.execute(
+            "INSERT INTO reminder_items(reminder_id,schedule_item_id) VALUES('new-bundle','stay-task')"
         )
         self.assertEqual(
             self.db.execute("SELECT status FROM reminders WHERE id='old-bundle'").fetchone()[0],
             "cancelled",
         )
         self.assertEqual(
-            self.db.execute("SELECT status FROM reminders WHERE id='new-bundle'").fetchone()[0],
-            "pending",
+            self.db.execute("SELECT COUNT(*) FROM reminder_items WHERE reminder_id='new-bundle'").fetchone()[0],
+            2,
         )
 
     def test_dismissed_reminder_does_not_change_advertising_task_status(self):
