@@ -20,6 +20,7 @@
 | Настройки напоминаний | GET/PUT /api/v1/reminder-settings/me | Время Europe/Moscow |
 | Напоминания | GET /api/v1/reminders, snooze, dismiss | Нужны миграции 0004/0005 |
 | Рабочий день | GET/POST /api/v1/workdays; POST/DELETE /api/v1/workdays/{date}/mailing-done; Cron 06:00 МСК | Серверная отметка «Рассылка сделана» отдельно от закрытия дня; ручное закрытие/повторное открытие с причиной |
+| Архив | GET /api/v1/archive | Фильтр опубликованных/отменённых задач по датам, проекту и ответственному в интерфейсе; доступ Owner/Admin |
 | Резервный экспорт | GET /api/v1/backup/export | JSON-экспорт D1-данных с исключением паролей, сессий, Telegram ID и секретов; R2-бинарники отдельно не включены |
 | Отчётность | GET /api/v1/statistics; GET /api/v1/audit | Панель статистики по проектам/участникам и журнал аудита по датам добавлены; требуют runtime-проверки |
 | Планировщик и Telegram | scheduled handler; /api/v1/telegram/* | Персональная Telegram-доставка, привязка аккаунта и минутный Cron добавлены в исходниках; миграции 0007/0009, Worker Secrets, webhook registration и runtime-проверка ещё впереди |
