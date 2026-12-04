@@ -599,11 +599,21 @@ export default {
     catch (cause) { return error("INTERNAL_ERROR", "Внутренняя ошибка сервера", 500, cors(request, env)); }
   },
   async scheduled(controller, env, ctx) {
-    if (env.DB) ctx.waitUntil(Promise.all([
-      env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
-      generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
-      env.DB.prepare("INSERT INTO backup_log(id,backup_type,status,details_json) VALUES(?, 'cron-heartbeat','ok',?)")
-        .bind(id(), JSON.stringify({ cron: controller.cron, scheduledTime: controller.scheduledTime })).run()
-    ]));
+    if (!env.DB) return;
+    ctx.waitUntil((async () => {
+      const jobs = await Promise.allSettled([
+        env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
+        generateDailyReminderBundles(env, controller.scheduledTime || Date.now())
+      ]);
+      const names = ["login-rate-limit-cleanup", "daily-reminder-generation"];
+      const failures = jobs.flatMap((job, index) => job.status === "rejected"
+        ? [{ job: names[index], error: String(job.reason).slice(0, 300) }]
+        : []);
+      await env.DB.prepare("INSERT INTO backup_log(id,backup_type,status,details_json) VALUES(?, 'cron-heartbeat',?,?)")
+        .bind(id(), failures.length ? "error" : "ok", JSON.stringify({
+          cron: controller.cron, scheduledTime: controller.scheduledTime,
+          failures
+        })).run();
+    })());
   }
 };
