@@ -505,20 +505,30 @@ async function loadAudit(){
   const details=JSON.stringify(event.details||{});return '<article class="audit-row"><strong>'+safeText(event.action)+'</strong> · '+safeText(event.actor||'Система')+'<small>'+safeText(event.createdAt)+' · '+safeText(event.entityType)+' · '+safeText(details.length>220?details.slice(0,217)+'…':details)+'</small></article>';
  }).join('')||'<div class="reminder-empty">За этот период событий нет.</div>';
 }
+async function loadArchive(){
+ const from=$('#archiveFrom').value,to=$('#archiveTo').value,status=$('#archiveStatus').value;
+ if(!from||!to||from>to){toast('Проверьте диапазон дат архива');return}
+ const result=await apiRequest('/archive?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to)+'&status='+encodeURIComponent(status));
+ $('#archiveList').innerHTML=(result.items||[]).map(item=>'<article class="audit-row"><strong>'+safeText(item.project)+'</strong> · '+safeText(item.placement==='story'?'Stories':'Feed')+' · '+safeText(item.materialType)+'<small>'+safeText(item.date)+' · '+safeText(item.status==='published'?'Опубликовано':'Отменено')+' · '+safeText(item.assignee||'Без ответственного')+' · '+safeText(item.fileName||'Без файла')+'</small>'+(item.adText?'<small>'+safeText(item.adText)+'</small>':'')+'</article>').join('')||'<div class="reminder-empty">В архиве за выбранный период записей нет.</div>';
+}
+$('#refreshArchive').addEventListener('click',async()=>{try{await loadArchive()}catch(error){toast(error.message)}});
 async function loadReporting(){
- const canStats=hasPermission('statistics.view'),canAudit=hasPermission('audit.view'),canBackup=hasPermission('archive.manage');
- $('#reportingPanel').hidden=!canStats&&!canAudit&&!canBackup;
+ const canStats=hasPermission('statistics.view'),canAudit=hasPermission('audit.view'),canBackup=hasPermission('archive.manage'),canArchive=hasPermission('archive.manage');
+ $('#reportingPanel').hidden=!canStats&&!canAudit&&!canBackup&&!canArchive;
  $('#backupExportButton').hidden=!canBackup;
+ $('#archiveSection').hidden=!canArchive;
  $('#statisticsControls').hidden=!canStats;$('#statisticsGrid').hidden=!canStats;
  $('#auditControls').hidden=!canAudit;$('#auditList').hidden=!canAudit;
- if(!canStats&&!canAudit)return;
+ if(!canStats&&!canAudit&&!canArchive)return;
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
  const dateParts=Object.fromEntries(parts.map(part=>[part.type,part.value]));
  const today=dateParts.year+'-'+dateParts.month+'-'+dateParts.day,month=today.slice(0,7);
  if(!$('#statsMonth').value)$('#statsMonth').value=month;
  if(!$('#auditFrom').value){$('#auditFrom').value=month+'-01';$('#auditTo').value=keyDate(new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0))}
+ if(!$('#archiveFrom').value){$('#archiveFrom').value=month+'-01';$('#archiveTo').value=today}
  if(canStats)try{await loadStatistics()}catch(error){$('#statsProjects').textContent=error.message;$('#statsUsers').textContent=error.message}
  if(canAudit)try{await loadAudit()}catch(error){$('#auditList').textContent=error.message}
+ if(canArchive)try{await loadArchive()}catch(error){$('#archiveList').textContent=error.message}
 }
 $('#refreshStatistics').addEventListener('click',async()=>{try{await loadStatistics()}catch(error){toast(error.message)}});
 $('#refreshAudit').addEventListener('click',async()=>{try{await loadAudit()}catch(error){toast(error.message)}});
