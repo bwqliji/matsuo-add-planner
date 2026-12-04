@@ -172,12 +172,12 @@
 <section class="reporting-panel" id="reportingPanel" hidden>
  <div class="reporting-head"><div class="eyebrow">REPORTS / HISTORY</div><h2>Статистика и история</h2></div>
  <div class="reporting-content">
-  <div class="report-controls"><label>Месяц статистики<input id="statsMonth" type="month"></label><button class="primary" id="refreshStatistics" type="button">Обновить статистику</button></div>
-  <div class="report-grid">
+  <div class="report-controls" id="statisticsControls"><label>Месяц статистики<input id="statsMonth" type="month"></label><button class="primary" id="refreshStatistics" type="button">Обновить статистику</button></div>
+  <div class="report-grid" id="statisticsGrid">
    <div class="report-box"><h3>По проектам</h3><div id="statsProjects" class="reminder-empty">Нет данных</div></div>
    <div class="report-box"><h3>По участникам</h3><div id="statsUsers" class="reminder-empty">Нет данных</div></div>
   </div>
-  <div class="report-controls"><label>История с<input id="auditFrom" type="date"></label><label>по<input id="auditTo" type="date"></label><button class="primary" id="refreshAudit" type="button">Обновить историю</button></div>
+  <div class="report-controls" id="auditControls"><label>История с<input id="auditFrom" type="date"></label><label>по<input id="auditTo" type="date"></label><button class="primary" id="refreshAudit" type="button">Обновить историю</button></div>
   <div class="audit-list" id="auditList"><div class="reminder-empty">История пока не загружена.</div></div>
  </div>
 </section>
@@ -458,6 +458,37 @@ async function apiRequest(path,options={}){
 }
 function safeText(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 
+async function loadStatistics(){
+ const month=$('#statsMonth').value;
+ if(!/^\d{4}-\d{2}$/.test(month)){toast('Выберите месяц статистики');return}
+ const result=await apiRequest('/statistics?month='+encodeURIComponent(month));
+ const labels={planned:'Запланировано',assigned:'Отправлено',transferred:'Передано',published:'Опубликовано',cancelled:'Отменено'};
+ const renderRows=(rows,key)=>{const grouped=new Map();(rows||[]).forEach(row=>{if(!grouped.has(row[key]))grouped.set(row[key],{name:row[key==='projectId'?'project':'user'],total:0,statuses:[]});const group=grouped.get(row[key]);group.total+=Number(row.count||0);group.statuses.push((labels[row.status]||row.status)+': '+row.count)});return [...grouped.values()].map(item=>'<div class="report-row"><span>'+safeText(item.name)+'<small> · '+safeText(item.statuses.join(' / '))+'</small></span><strong>'+item.total+'</strong></div>').join('')||'<div class="reminder-empty">Нет задач за выбранный месяц.</div>'};
+ $('#statsProjects').innerHTML=renderRows(result.byProject,'projectId');
+ $('#statsUsers').innerHTML=renderRows(result.byUser,'userId');
+}
+async function loadAudit(){
+ const from=$('#auditFrom').value,to=$('#auditTo').value;
+ if(!from||!to||from>to){toast('Проверьте диапазон дат истории');return}
+ const result=await apiRequest('/audit?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to));
+ $('#auditList').innerHTML=(result.events||[]).map(event=>{
+  const details=JSON.stringify(event.details||{});return '<article class="audit-row"><strong>'+safeText(event.action)+'</strong> · '+safeText(event.actor||'Система')+'<small>'+safeText(event.createdAt)+' · '+safeText(event.entityType)+' · '+safeText(details.length>220?details.slice(0,217)+'…':details)+'</small></article>';
+ }).join('')||'<div class="reminder-empty">За этот период событий нет.</div>';
+}
+async function loadReporting(){
+ const canStats=hasPermission('statistics.view'),canAudit=hasPermission('audit.view');
+ $('#reportingPanel').hidden=!canStats&&!canAudit;
+ $('#statisticsControls').hidden=!canStats;$('#statisticsGrid').hidden=!canStats;
+ $('#auditControls').hidden=!canAudit;$('#auditList').hidden=!canAudit;
+ if(!canStats&&!canAudit)return;
+ const today=keyDate(new Date()),month=today.slice(0,7);
+ if(!$('#statsMonth').value)$('#statsMonth').value=month;
+ if(!$('#auditFrom').value){$('#auditFrom').value=month+'-01';$('#auditTo').value=keyDate(new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0))}
+ if(canStats)try{await loadStatistics()}catch(error){$('#statsProjects').textContent=error.message;$('#statsUsers').textContent=error.message}
+ if(canAudit)try{await loadAudit()}catch(error){$('#auditList').textContent=error.message}
+}
+$('#refreshStatistics').addEventListener('click',async()=>{try{await loadStatistics()}catch(error){toast(error.message)}});
+$('#refreshAudit').addEventListener('click',async()=>{try{await loadAudit()}catch(error){toast(error.message)}});
 async function loadUserManagement(){
  if(!authUser||!hasPermission('users.manage')){$('#userManagement').hidden=true;return}
  $('#userManagement').hidden=false;
@@ -612,6 +643,7 @@ async function connectAccount(){
  }
  try{await loadServerCalendar();await loadServerMaterials(keyDate(selected));await loadWorkdayStatus(keyDate(selected))}catch(error){toast('Не удалось загрузить серверные данные: '+error.message)}
  try{await loadUserManagement()}catch(error){$('#userManagement').hidden=true;toast('Не удалось загрузить список участников: '+error.message)}
+  try{await loadReporting()}catch(error){$('#reportingPanel').hidden=true;toast('Не удалось загрузить отчёты: '+error.message)}
 }
 $('#ownerSetupForm').addEventListener('submit',async event=>{
  event.preventDefault();
@@ -684,7 +716,7 @@ $('#permissionForm').addEventListener('submit',async event=>{
  finally{button.disabled=false}
 });
 $('#logoutButton').addEventListener('click',async()=>{
- try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);renderCalendar();renderDetail();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
+ try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;$('#reportingPanel').hidden=true;renderCalendar();renderDetail();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
  catch(error){toast(error.message)}
 });
 $('#reminderEnabled').addEventListener('change',()=>{$('#reminderTime').disabled=!$('#reminderEnabled').checked});
