@@ -68,6 +68,31 @@ class SchemaMigrationTests(unittest.TestCase):
         blocked = self.db.execute("SELECT blocked_until FROM login_rate_limits WHERE bucket_key=?", (key,)).fetchone()[0]
         self.assertIsNotNone(blocked, "Sixth attempt should start a 15-minute lockout")
 
+    def test_bootstrap_sql_creates_exactly_one_complete_owner(self):
+        def run_bootstrap(user_id):
+            self.db.execute("BEGIN")
+            self.db.execute(
+                "INSERT INTO users(id,username,display_name,password_hash,password_salt,password_iterations) "
+                "SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM users)",
+                (user_id, "owner-" + user_id, "Owner", "hash", "salt", 310000),
+            )
+            self.db.execute(
+                "INSERT INTO user_roles(user_id,role_id) SELECT ?, 'owner' WHERE EXISTS (SELECT 1 FROM users WHERE id=?)",
+                (user_id, user_id),
+            )
+            self.db.execute(
+                "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) "
+                "SELECT ?,?,'owner.bootstrap','user',?,'{}' WHERE EXISTS "
+                "(SELECT 1 FROM user_roles WHERE user_id=? AND role_id='owner')",
+                ("audit-" + user_id, user_id, user_id, user_id),
+            )
+            self.db.commit()
+        run_bootstrap("owner-a")
+        run_bootstrap("owner-b")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM user_roles WHERE role_id='owner'").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_log WHERE action='owner.bootstrap'").fetchone()[0], 1)
+
     def test_schedule_history_is_written_only_when_optimistic_update_succeeds(self):
         self.db.executescript(MIGRATION_0002.read_text(encoding="utf-8"))
         self.db.execute(
