@@ -75,6 +75,18 @@
  <div class="confirmtext">Отменить завершение рассылки?<br><br>Вы действительно хотите отменить отметку о проведённой рассылке? День снова станет активным, и его можно будет редактировать.</div>
  <div class="modalfoot"><button class="subtle danger" id="undoDone">Отменить рассылку</button><button class="primary" id="keepDone">Оставить как есть</button></div></div>
 </div>
+<div class="modalback" id="planModal">
+ <div class="modal">
+  <div class="modalhead"><h2>Изменить назначение</h2><button class="close" id="planClose" aria-label="Закрыть">×</button></div>
+  <form id="planForm">
+   <div class="form">
+    <div class="field full"><label for="planProject">Проект</label><select id="planProject" required><option value="matsuo agency">matsuo agency</option><option value="matsuo dispatch">matsuo dispatch</option><option value="matsuo chat">matsuo chat</option><option value="matsuo kf">matsuo kf</option></select></div>
+    <div class="field full"><label for="planKind">Формат размещения</label><select id="planKind" required></select></div>
+   </div>
+   <div class="modalfoot"><button type="button" class="subtle" id="planCancel">Отмена</button><button class="primary" type="submit">Сохранить назначение</button></div>
+  </form>
+ </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -148,6 +160,35 @@ function openModal(item=null,preset={}){
  $('#project').value=item?.project||preset.project||'matsuo agency';$('#placement').value=item?.placement||preset.placement||'story';updateKindOptions(item?.kind||preset.kind);$('#date').value=item?.date||preset.date||keyDate(selected);$('#copy').value=item?.copy||'';$('#fileHint').textContent=item?.fileName||$('#fileHint').textContent;$('#file').value='';$('#modal').classList.add('open');
 }
 function closeModal(){$('#modal').classList.remove('open')}
+let pendingPlanEdit=null;
+function updatePlanKindOptions(selectedKind){
+ const placement=pendingPlanEdit?.placement||'story';
+ const options=kindOptions(placement);
+ $('#planKind').innerHTML=options.map(([value,label])=>`<option value="${value}">${label}</option>`).join('');
+ if(selectedKind&&options.some(option=>option[0]===selectedKind))$('#planKind').value=selectedKind;
+}
+function openPlanEditor(placement,index){
+ const plan=planFor(selected),entry=plan[placement]?.[index];
+ if(!entry)return;
+ pendingPlanEdit={placement,index};
+ $('#planProject').value=entry[0];
+ updatePlanKindOptions(entry[1]);
+ $('#planModal').classList.add('open');
+}
+function closePlanEditor(){pendingPlanEdit=null;$('#planModal').classList.remove('open')}
+$('#planClose').onclick=closePlanEditor;
+$('#planCancel').onclick=closePlanEditor;
+$('#planModal').addEventListener('click',e=>{if(e.target===$('#planModal'))closePlanEditor()});
+$('#planForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ if(!pendingPlanEdit)return;
+ const project=$('#planProject').value,kind=$('#planKind').value,options=kindOptions(pendingPlanEdit.placement).map(option=>option[0]);
+ if(!projects.includes(project)||!options.includes(kind)){toast('Проверьте проект и формат размещения.');return}
+ const plan=planFor(selected);
+ plan[pendingPlanEdit.placement][pendingPlanEdit.index]=[project,kind];
+ overrides[keyDate(selected)]=plan;
+ await persist();closePlanEditor();renderCalendar();renderDetail();toast('План дня изменён');
+});
 $('#placement').addEventListener('change',()=>updateKindOptions());
 $('#file').addEventListener('change',e=>{pendingFile=e.target.files[0]||null;if(pendingFile)$('#fileHint').textContent=pendingFile.name+' · '+Math.round(pendingFile.size/1024)+' КБ'});
 $('#materialForm').addEventListener('submit',async e=>{
@@ -171,7 +212,7 @@ $('#undoDone').onclick=async()=>{if(pendingUndo){delete completed[pendingUndo];a
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action;
  if(action==='slotadd'){openModal(null,{date:keyDate(selected),project:b.dataset.project,placement:b.dataset.placement,kind:b.dataset.kind});return}
- if(action==='planedit'){const place=b.dataset.placement,index=Number(b.dataset.index),p=planFor(selected),entry=p[place][index];const newProject=prompt('Проект (matsuo agency / matsuo dispatch / matsuo chat / matsuo kf):',entry[0]);if(newProject===null)return;if(!projects.includes(newProject.trim())){toast('Выберите один из четырёх проектов.');return}const options=kindOptions(place).map(x=>x[0]);const newKind=prompt('Формат: '+options.join(' / '),entry[1]);if(newKind===null)return;if(!options.includes(newKind.trim())){toast('Недопустимый формат для этого размещения.');return}p[place][index]=[newProject.trim(),newKind.trim()];overrides[keyDate(selected)]=p;await persist();renderCalendar();renderDetail();toast('План дня изменён');return}
+ if(action==='planedit'){openPlanEditor(b.dataset.placement,Number(b.dataset.index));return}
  const m=materials.find(x=>x.id===b.dataset.id);if(!m)return;
  if(action==='edit'){openModal(m);return}
  if(action==='download'){if(!m.fileBlob){toast('Файл не найден');return}const url=URL.createObjectURL(m.fileBlob),a=document.createElement('a');a.href=url;a.download=m.fileName||'matsuo-file';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return}
