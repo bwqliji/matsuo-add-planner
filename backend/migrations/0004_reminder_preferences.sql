@@ -6,7 +6,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS user_reminder_preferences (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   reminder_time TEXT NOT NULL DEFAULT '18:00'
-    CHECK (reminder_time GLOB '[0-2][0-9]:[0-5][0-9]'),
+    CHECK (length(reminder_time) = 5 AND substr(reminder_time, 3, 1) = ':' AND substr(reminder_time, 1, 2) BETWEEN '00' AND '23' AND substr(reminder_time, 4, 2) BETWEEN '00' AND '59'),
   timezone TEXT NOT NULL DEFAULT 'Europe/Moscow'
     CHECK (timezone = 'Europe/Moscow'),
   enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
