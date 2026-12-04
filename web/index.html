@@ -1,122 +1,183 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111827">
-  <title>MATSUO ADD PLANNER</title>
-  <style>
-    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#172033;background:#f4f6fa;font-synthesis:none}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh}button,input,select,textarea{font:inherit}
-    .app{max-width:1440px;margin:auto;min-height:100vh;display:grid;grid-template-columns:244px 1fr}
-    aside{background:#111827;color:#e5e7eb;padding:26px 16px;display:flex;flex-direction:column;gap:26px}
-    .brand{font-weight:850;letter-spacing:.11em;font-size:15px;line-height:1.5;padding:0 12px}.brand span{display:block;color:#9ca3af;font-size:10px;letter-spacing:.2em}
-    nav{display:grid;gap:6px}.nav{border:0;background:transparent;color:#cbd5e1;text-align:left;padding:12px;border-radius:10px;cursor:pointer;display:flex;gap:12px;align-items:center}
-    .nav.active,.nav:hover{background:#263449;color:white}.nav .ico{width:20px;text-align:center}
-    .side-note{margin-top:auto;color:#9ca3af;font-size:12px;line-height:1.6;padding:12px}
-    main{padding:28px clamp(16px,3vw,42px) 90px;min-width:0}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:26px}
-    .eyebrow{font-size:11px;color:#7b8496;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
-    h1{font-size:clamp(24px,3vw,32px);margin:5px 0 0;letter-spacing:-.04em}.user{background:#fff;border:1px solid #e6e9ef;border-radius:999px;padding:9px 13px;font-size:13px;color:#526078}
-    .notice{background:#fff8e8;border:1px solid #f4dfae;color:#77551a;padding:12px 14px;border-radius:12px;font-size:13px;line-height:1.5;margin-bottom:20px}
-    .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:18px 0}
-    .month{display:flex;align-items:center;gap:10px}.month strong{min-width:150px;text-align:center;font-size:16px}
-    .btn{border:1px solid #dfe4ec;background:white;color:#243047;padding:9px 13px;border-radius:10px;cursor:pointer;font-weight:650;font-size:13px}
-    .btn.primary{background:#172033;color:#fff;border-color:#172033}.btn:active{transform:translateY(1px)}
-    .filters{display:flex;gap:8px;flex-wrap:wrap}.filters select{border:1px solid #dfe4ec;background:#fff;border-radius:10px;padding:9px 11px;color:#46536a}
-    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
-    .stat{background:white;border:1px solid #e8ebf1;border-radius:14px;padding:15px}.stat small{color:#7b8496;font-size:12px}.stat b{display:block;font-size:25px;margin-top:8px;letter-spacing:-.04em}.stat em{font-style:normal;color:#9aa3b2;font-size:11px}
-    .panel{background:#fff;border:1px solid #e7eaf0;border-radius:16px;overflow:hidden}.panel-head{padding:17px 18px;border-bottom:1px solid #edf0f4;display:flex;align-items:center;justify-content:space-between;gap:10px}.panel-head h2{font-size:16px;margin:0}.muted{color:#8993a4;font-size:12px}
-    .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.weekday{padding:11px 6px;text-align:center;color:#8b95a5;font-size:11px;font-weight:700;border-bottom:1px solid #edf0f4}
-    .day{min-height:112px;padding:9px;border-right:1px solid #f0f2f6;border-bottom:1px solid #f0f2f6;background:#fff;min-width:0}.day:nth-child(7n){border-right:0}.day.other{background:#fafbfc;color:#b5bdc9}.day.today .num{background:#172033;color:#fff}
-    .num{display:inline-flex;width:25px;height:25px;align-items:center;justify-content:center;border-radius:50%;font-size:12px;font-weight:700}
-    .slot{margin-top:7px;padding:6px 7px;border-radius:7px;background:#f0f3f8;color:#526078;font-size:10px;line-height:1.35;overflow:hidden}
-    .slot.story{border-left:3px solid #8b78d6}.slot.feed{border-left:3px solid #42a58a}
-    .empty{padding:28px;text-align:center;color:#8b95a5;font-size:13px}
-    .section{display:none}.section.active{display:block}
-    .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.info-card{padding:18px;background:#fff;border:1px solid #e7eaf0;border-radius:14px}.info-card h3{margin:0 0 8px;font-size:15px}.info-card p{color:#778297;font-size:13px;line-height:1.5;margin:0}
-    .project-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7c8aa5;margin-right:7px}
-    .mobile-nav{display:none}
-    dialog{border:0;border-radius:18px;padding:0;width:min(460px,calc(100% - 28px));box-shadow:0 24px 80px #11182733}dialog::backdrop{background:#11182788}.modal{padding:22px}.modal h2{margin:0 0 16px}.field{display:grid;gap:6px;margin:12px 0}.field label{font-size:12px;color:#68758a;font-weight:700}.field input,.field select,.field textarea{width:100%;border:1px solid #dfe4ec;border-radius:10px;padding:11px;background:white;color:#172033}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-    @media(max-width:850px){.app{grid-template-columns:1fr}aside{display:none}main{padding:20px 14px 90px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cards{grid-template-columns:1fr}.day{min-height:86px;padding:6px}.slot{font-size:9px;padding:5px 4px}.mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:5;background:#fff;border-top:1px solid #e7eaf0;padding:7px max(8px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom));justify-content:space-around}.mobile-nav button{border:0;background:none;color:#778297;font-size:10px;display:grid;gap:3px;justify-items:center;padding:4px}.mobile-nav button.active{color:#172033;font-weight:800}.mobile-nav span{font-size:18px}.weekday{font-size:10px}.day{min-height:76px}.num{width:22px;height:22px}.user{font-size:11px}.notice{font-size:12px}}
-    @media(max-width:390px){.day{min-height:65px}.slot{font-size:8px}.month strong{min-width:125px;font-size:14px}}
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#120d11">
+<meta name="description" content="MATSUO ADD PLANNER — календарь рекламных публикаций сети Matsuo">
+<title>MATSUO ADD PLANNER</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#100c10;--panel:#191218;--panel2:#21161e;--line:#3a2631;--text:#f2e8ec;--muted:#a58d98;--pink:#d28da5;--wine:#842c49;--wine2:#572033;--gold:#c7a66a;--green:#8cac91;--shadow:0 18px 55px #0008}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 82% 0%,#3a1826 0,transparent 34%),radial-gradient(ellipse at 0% 60%,#25121b 0,transparent 35%),var(--bg);color:var(--text);font-family:Manrope,Arial,sans-serif;min-height:100vh}button,input,textarea,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.shell{max-width:1480px;margin:auto;padding:20px clamp(12px,3vw,40px) 40px}.topline{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line);padding-bottom:17px}.brand{display:flex;align-items:center;gap:12px;min-width:0}.crest{width:42px;height:42px;flex:none;border:1px solid #986477;border-radius:50%;display:grid;place-items:center;color:var(--pink);font:24px Georgia;position:relative}.crest:after{content:"";position:absolute;inset:5px;border:1px solid #633344;border-radius:50%}.brandname{font:600 22px 'Cormorant Garamond',serif;letter-spacing:2.5px;white-space:nowrap}.brandname span{color:var(--pink)}.brand small{display:block;color:var(--muted);font-size:9px;letter-spacing:2px;margin-top:2px}.topmeta{font-size:10px;color:var(--muted);letter-spacing:1.3px;text-transform:uppercase;text-align:right}
+.heading{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:26px 0 20px}.eyebrow{font-size:9px;letter-spacing:3px;color:var(--pink);text-transform:uppercase;margin-bottom:6px}.heading h1{font:600 clamp(32px,5vw,47px) 'Cormorant Garamond',serif;margin:0}.heading p{font-size:11px;color:var(--muted);margin:6px 0 0}.primary{border:1px solid #a34a62;background:linear-gradient(135deg,#8c2e47,#5e1e32);color:#fff;padding:12px 16px;border-radius:3px;font-size:10px;letter-spacing:.8px;text-transform:uppercase;box-shadow:0 8px 22px #4c172b55}.primary:active,.subtle:active,.mini:active{transform:translateY(1px)}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#171015dc;border:1px solid var(--line);padding:11px 13px;margin-bottom:12px}.monthnav{display:flex;align-items:center;gap:10px}.monthnav button{width:34px;height:34px;border:1px solid var(--line);background:#21151c;color:var(--pink);font-size:20px;border-radius:2px}.monthtitle{font:600 23px 'Cormorant Garamond',serif;min-width:165px;text-align:center;text-transform:capitalize}.toolbar-right{display:flex;align-items:center;gap:14px}.legend{display:flex;gap:14px;color:var(--muted);font-size:9px;letter-spacing:.7px;text-transform:uppercase}.legend span{display:flex;align-items:center;gap:6px}.dot{width:7px;height:7px;border-radius:50%;display:inline-block}.dot.story{background:var(--pink)}.dot.feed{background:var(--gold)}.todaybtn{border:1px solid var(--line);background:transparent;color:#d9bdc7;padding:8px 10px;font-size:9px}
+.calendar{border:1px solid var(--line);background:#160f14ed;box-shadow:var(--shadow);overflow:hidden}.weekdays,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.weekdays{background:#21151c;border-bottom:1px solid var(--line)}.weekdays div{text-align:center;padding:11px 3px;color:#b89aa4;font-size:9px;letter-spacing:1.4px;text-transform:uppercase}.day{min-width:0;min-height:116px;border-right:1px solid #33222a;border-bottom:1px solid #33222a;padding:9px 8px;position:relative;cursor:pointer;transition:background .15s}.day:nth-child(7n){border-right:0}.day:hover{background:#291923}.day.muted{opacity:.27}.day.selected{background:linear-gradient(145deg,#3b1b29,#21151d);box-shadow:inset 0 0 0 1px #9b435d}.day.today .num{color:var(--pink);border-bottom:1px solid var(--pink)}.day.completed{background:#090b09;cursor:default;filter:saturate(.55)}.day.completed:after{content:"済";position:absolute;inset:20px 2px 0;display:grid;place-items:center;font:700 clamp(38px,5vw,64px) Georgia,serif;color:#b8c5a5;opacity:.25;pointer-events:none;transform:rotate(-12deg)}.day.completed .num{position:relative;z-index:1;color:#d5c9cc}.dayhead{display:flex;justify-content:space-between;align-items:center;position:relative;z-index:1}.num{font:600 18px 'Cormorant Garamond',serif;padding-bottom:2px}.dayplan{display:flex;flex-direction:column;gap:4px;margin-top:8px;position:relative;z-index:1}.planline{font-size:8px;line-height:1.3;padding:4px 4px 4px 5px;border-left:2px solid var(--pink);background:#5b2b3b66;color:#ead5dc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.planline.feed{border-left-color:var(--gold);background:#6a523333;color:#eadfc9}.planline .tag{opacity:.75;font-size:7px}.day.completed .dayplan{opacity:.2}.dayhint{font-size:8px;color:var(--muted);margin-top:5px;position:relative;z-index:1}
+.detail{margin-top:18px;border:1px solid var(--line);background:linear-gradient(145deg,#1d131a,#140e12);box-shadow:var(--shadow)}.detailhead{padding:17px 19px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}.detaildate{font:600 25px 'Cormorant Garamond',serif}.detaildate small{display:block;font:9px Manrope,sans-serif;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase;margin-top:3px}.dayactions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.subtle{background:transparent;border:1px solid var(--line);color:#d9bdc7;padding:9px 11px;border-radius:2px;font-size:9px;letter-spacing:.5px}.subtle:hover{border-color:var(--pink);color:white}.donebtn{border-color:#526c56;color:#a8c0aa}.donebtn.isdone{background:#24372a;border-color:#78977d;color:#d4ead7}
+.sections{display:grid;grid-template-columns:1fr 1fr}.material-section{padding:17px 19px 20px;min-width:0}.material-section+.material-section{border-left:1px solid var(--line)}.section-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.section-title h3{margin:0;font:600 19px 'Cormorant Garamond',serif;letter-spacing:1px}.section-title h3:before{content:"";display:inline-block;width:7px;height:7px;background:var(--pink);border-radius:50%;margin:0 9px 2px 0}.feed-section .section-title h3:before{background:var(--gold)}.count{font-size:9px;color:var(--muted)}.materials{display:flex;flex-direction:column;gap:8px}.slot{border:1px solid #402b34;background:#21161d;padding:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}.slot-main{min-width:0}.slot-project{font-size:11px;font-weight:700}.slot-type{font-size:9px;color:var(--pink);margin-top:3px}.slot.feed .slot-type{color:var(--gold)}.slot-state{font-size:8px;color:var(--muted);margin-top:4px}.slot-buttons{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}.mini{background:#2b1b24;border:1px solid #50303d;color:#d8b7c2;padding:7px 8px;font-size:8px;white-space:nowrap}.mini:hover{border-color:var(--pink);color:white}.material-card{border:1px solid #49303a;background:#1a1218;padding:9px;display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:9px;align-items:center}.thumb{width:54px;height:54px;background:#30202a;border:1px solid #50313e;display:grid;place-items:center;overflow:hidden;color:#a97a8a}.thumb img,.thumb video{width:100%;height:100%;object-fit:cover}.mname{font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mproject{font-size:8px;color:var(--pink);letter-spacing:.7px;text-transform:uppercase;margin-top:3px}.mcopy{font-size:9px;color:#bdaab1;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mcontrols{display:flex;flex-direction:column;gap:4px}.empty{border:1px dashed #50313d;padding:15px;text-align:center;color:#8f7781;font-size:10px}.section-add{width:100%;margin-top:9px;border:1px dashed #694050;background:#21151d;color:#d9adbc;padding:10px;font-size:9px}
+.note{font-size:9px;color:#927d87;line-height:1.5;padding:11px 14px;border-top:1px solid var(--line)}
+.modalback{position:fixed;inset:0;background:#080508e8;display:none;align-items:center;justify-content:center;padding:14px;z-index:10;backdrop-filter:blur(7px)}.modalback.open{display:flex}.modal{width:min(590px,100%);max-height:92dvh;overflow:auto;background:#1a1117;border:1px solid #754052;box-shadow:0 25px 80px #000b}.modalhead{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.modalhead h2{font:600 24px 'Cormorant Garamond',serif;margin:0}.close{background:none;border:0;color:#d6b3bf;font-size:25px;padding:0 4px}.form{padding:17px;display:grid;grid-template-columns:1fr 1fr;gap:12px}.field{display:flex;flex-direction:column;gap:6px;min-width:0}.field.full{grid-column:1/-1}.field label{font-size:9px;color:#c39aa8;letter-spacing:1px;text-transform:uppercase}.field input,.field select,.field textarea{width:100%;background:#100b0f;border:1px solid #49303a;color:#f5e9ed;padding:11px 12px;outline:none;border-radius:2px;font-size:12px;min-height:42px}.field textarea{min-height:94px;resize:vertical}.field input:focus,.field select:focus,.field textarea:focus{border-color:#a34a62}.filehint{font-size:9px;color:#927b85;line-height:1.4}.modalfoot{padding:0 17px 17px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.danger{color:#d48b9b;border-color:#754052}.confirmtext{padding:20px;color:#d8c6ce;font-size:12px;line-height:1.7}.toast{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translate(-50%,20px);background:#321b26;border:1px solid #94506a;color:#f4e9ec;padding:11px 15px;font-size:10px;opacity:0;transition:.2s;z-index:30;pointer-events:none;max-width:90vw;text-align:center}.toast.show{opacity:1;transform:translate(-50%,0)}.footer{display:flex;justify-content:space-between;gap:12px;margin-top:14px;color:#725d66;font-size:8px;letter-spacing:1.2px;text-transform:uppercase}.mobile-tip{display:none}
+@media(max-width:760px){.shell{padding:13px 9px calc(26px + env(safe-area-inset-bottom))}.topline{padding-bottom:13px}.topmeta{display:none}.brandname{font-size:18px;letter-spacing:1.7px}.brand small{font-size:8px;letter-spacing:1.4px}.crest{width:38px;height:38px}.heading{margin:20px 0 14px;align-items:stretch;flex-direction:column;gap:12px}.heading h1{font-size:36px;line-height:1}.heading .primary{width:100%;min-height:44px}.toolbar{align-items:flex-start;flex-direction:column;padding:9px}.toolbar-right{width:100%;justify-content:space-between}.monthnav{width:100%;justify-content:space-between}.monthtitle{flex:1;min-width:0}.legend{gap:12px}.day{min-height:84px;padding:6px 3px}.weekdays div{font-size:8px;letter-spacing:.3px;padding:9px 1px}.num{font-size:15px}.dayplan{margin-top:6px;gap:3px}.planline{font-size:7px;padding:3px 2px}.planline .tag{font-size:6px}.dayhint{font-size:7px}.day.completed:after{font-size:42px;inset:16px 0 0}.detailhead{padding:13px;align-items:stretch;flex-direction:column}.detaildate{font-size:23px}.dayactions{display:grid;grid-template-columns:1fr 1fr}.dayactions button{min-height:40px;padding:8px 5px}.sections{grid-template-columns:1fr}.material-section{padding:14px}.material-section+.material-section{border-left:0;border-top:1px solid var(--line)}.slot{padding:9px}.slot-buttons .mini{padding:8px 7px}.mobile-tip{display:block;font-size:9px;color:var(--muted);margin:8px 2px}.form{grid-template-columns:1fr;padding:14px}.field.full{grid-column:auto}.modalback{padding:0;align-items:flex-end}.modal{width:100%;max-height:94dvh;border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}.modalhead{position:sticky;top:0;background:#1a1117;z-index:1}.modalfoot{display:grid;grid-template-columns:1fr 1fr}.modalfoot .primary{grid-column:1/-1;min-height:44px}.modalfoot .danger{grid-column:1/-1}.footer{font-size:7px;flex-direction:column}.material-card{grid-template-columns:48px minmax(0,1fr) auto;gap:7px}.thumb{width:48px;height:48px}.mcontrols .mini{padding:7px 5px;font-size:7px}}
+@media(max-width:360px){.day{min-height:75px;padding:5px 2px}.planline{font-size:6px}.num{font-size:14px}.legend{font-size:8px}.brandname{font-size:16px}}
+</style>
 </head>
 <body>
-<div class="app">
-  <aside>
-    <div class="brand">MATSUO <span>ADD PLANNER</span></div>
-    <nav id="sideNav">
-      <button class="nav active" data-page="calendar"><span class="ico">▦</span>Календарь</button>
-      <button class="nav" data-page="tasks"><span class="ico">✓</span>Задачи</button>
-      <button class="nav" data-page="materials"><span class="ico">▧</span>Материалы</button>
-      <button class="nav" data-page="projects"><span class="ico">◈</span>Проекты</button>
-      <button class="nav" data-page="team"><span class="ico">♙</span>Команда</button>
-      <button class="nav" data-page="stats"><span class="ico">▥</span>Статистика</button>
-      <button class="nav" data-page="archive"><span class="ico">▤</span>Архив</button>
-    </nav>
-    <div class="side-note">Мобильная рабочая область<br>Подключение сервера будет выполнено после настройки Cloudflare.</div>
-  </aside>
-  <main>
-    <header class="top">
-      <div><div class="eyebrow">Рабочее пространство</div><h1 id="pageTitle">Календарь размещений</h1></div>
-      <div class="user">● Локальный макет</div>
-    </header>
-    <div class="notice"><b>Предварительный интерфейс.</b> Данные пока демонстрационные/локальные: вход, база данных, сохранение задач и Telegram ещё не подключены.</div>
-    <section id="calendar" class="section active">
-      <div class="stats">
-        <div class="stat"><small>Проекты</small><b>4</b><em>в рабочем пространстве</em></div>
-        <div class="stat"><small>Публикации</small><b>—</b><em>появятся после подключения базы</em></div>
-        <div class="stat"><small>Задачи в работе</small><b>—</b><em>ожидают подключения</em></div>
-        <div class="stat"><small>Подтверждено</small><b>—</b><em>только вручную</em></div>
-      </div>
-      <div class="toolbar">
-        <div class="month"><button class="btn" id="prev">‹</button><strong id="monthLabel"></strong><button class="btn" id="next">›</button><button class="btn" id="today">Сегодня</button></div>
-        <div class="filters"><select id="projectFilter"><option value="all">Все проекты</option><option>Matsuo Agency</option><option>Dispatch</option><option>Chat</option><option>KF</option></select><select id="placementFilter"><option value="all">Stories и Feed</option><option value="story">Stories</option><option value="feed">Feed</option></select></div>
-      </div>
-      <div class="panel"><div class="panel-head"><h2>Расписание</h2><span class="muted">Цикл ротации — 14 дней</span></div><div class="calendar" id="calendarGrid"></div><div class="empty">Календарь подключится к рабочей базе на следующем этапе. Здесь пока нет реальных размещений.</div></div>
-    </section>
-    <section id="tasks" class="section"><div class="panel"><div class="panel-head"><h2>Задачи</h2><button class="btn primary" id="addTask">＋ Новая задача</button></div><div class="empty">После подключения API здесь появятся назначенные задачи, статусы и передача ответственности.</div></div></section>
-    <section id="materials" class="section"><div class="panel"><div class="panel-head"><h2>Материалы</h2><button class="btn primary" id="addMaterial">＋ Добавить материал</button></div><div class="empty">Хранилище материалов подключим через Cloudflare R2. Stories: баннер/видео. Feed: баннер/фото с обязательным рекламным текстом.</div></div></section>
-    <section id="projects" class="section"><div class="cards">
-      <article class="info-card"><h3><span class="project-dot"></span>Matsuo Agency</h3><p>Рекламный проект</p></article>
-      <article class="info-card"><h3><span class="project-dot"></span>Dispatch</h3><p>Рекламный проект</p></article>
-      <article class="info-card"><h3><span class="project-dot"></span>Chat</h3><p>Рекламный проект</p></article>
-      <article class="info-card"><h3><span class="project-dot"></span>KF</h3><p>Рекламный проект</p></article>
-    </div></section>
-    <section id="team" class="section"><div class="panel"><div class="panel-head"><h2>Команда и доступы</h2></div><div class="empty">Здесь будут владелец, администраторы, сотрудники и индивидуальные разрешения.</div></div></section>
-    <section id="stats" class="section"><div class="panel"><div class="panel-head"><h2>Статистика</h2></div><div class="empty">Отчёты появятся после подключения данных и правил закрытия рабочего дня (06:00 МСК).</div></div></section>
-    <section id="archive" class="section"><div class="panel"><div class="panel-head"><h2>Архив</h2></div><div class="empty">Здесь будут закрытые календари, отчёты и история изменений.</div></div></section>
-  </main>
+<div class="shell">
+<header class="topline">
+ <div class="brand"><div class="crest">松</div><div><div class="brandname">MATSUO <span>ADD</span> PLANNER</div><small>ADVERTISING CONTROL SYSTEM</small></div></div>
+ <div class="topmeta">Matsuo Network · Campaign Calendar</div>
+</header>
+<section class="heading">
+ <div><div class="eyebrow">MATSUO NETWORK / 広告計画</div><h1>План рассылки рекламы</h1><p>Календарь публикаций · Сторис / Лента</p></div>
+ <button class="primary" id="addBtn">＋ Добавить материал</button>
+</section>
+<div class="toolbar">
+ <div class="monthnav"><button id="prev" aria-label="Предыдущий месяц">‹</button><div class="monthtitle" id="monthTitle"></div><button id="next" aria-label="Следующий месяц">›</button></div>
+ <div class="toolbar-right"><div class="legend"><span><i class="dot story"></i> Сторис</span><span><i class="dot feed"></i> Лента</span></div><button class="todaybtn" id="todayBtn">Сегодня</button></div>
 </div>
-<div class="mobile-nav" id="mobileNav">
-  <button class="active" data-page="calendar"><span>▦</span>Календарь</button><button data-page="tasks"><span>✓</span>Задачи</button><button data-page="materials"><span>▧</span>Материалы</button><button data-page="projects"><span>◈</span>Проекты</button><button data-page="team"><span>♙</span>Команда</button>
+<div class="calendar">
+ <div class="weekdays"><div>Пн</div><div>Вт</div><div>Ср</div><div>Чт</div><div>Пт</div><div>Сб</div><div>Вс</div></div>
+ <div class="days" id="days"></div>
 </div>
-<dialog id="draftDialog"><form method="dialog" class="modal"><h2 id="dialogTitle">Новая запись</h2><p class="muted">Это пока макет формы. Данные не отправляются на сервер и не сохраняются.</p><div class="field"><label>Название</label><input placeholder="Например, подготовить Stories"></div><div class="field"><label>Проект</label><select><option>Matsuo Agency</option><option>Dispatch</option><option>Chat</option><option>KF</option></select></div><div class="modal-actions"><button class="btn" value="cancel">Закрыть</button><button class="btn primary" value="cancel">Понятно</button></div></form></dialog>
+<div class="mobile-tip">Нажмите на дату, чтобы открыть план дня. Завершённый день можно восстановить двойным нажатием.</div>
+<section class="detail" id="dayDetail">
+ <div class="detailhead"><div class="detaildate" id="detailDate">Выберите дату<small>План и материалы на выбранный день</small></div><div class="dayactions"><button class="subtle" id="addDay">＋ Добавить материал</button><button class="subtle donebtn" id="doneBtn">Рассылка сделана</button></div></div>
+ <div class="sections">
+  <div class="material-section"><div class="section-title"><h3>СТОРИС</h3><span class="count" id="storyCount"></span></div><div class="materials" id="stories"></div><button class="section-add" id="addStory">＋ Добавить в сторис</button></div>
+  <div class="material-section feed-section"><div class="section-title"><h3>ЛЕНТА</h3><span class="count" id="feedCount"></span></div><div class="materials" id="feeds"></div><button class="section-add" id="addFeed">＋ Добавить в ленту</button></div>
+ </div>
+ <div class="note">Расписание — стартовый шаблон ротации на 14 дней. После загрузки материалов его можно менять вручную. Состояние этого браузера сохраняется на устройстве.</div>
+</section>
+<div class="footer"><span>MATSUO ADD PLANNER</span><span>Japanese-inspired campaign workspace</span></div>
+</div>
+
+<div class="modalback" id="modal">
+ <div class="modal">
+  <div class="modalhead"><h2 id="modalTitle">Добавить материал</h2><button class="close" id="close" aria-label="Закрыть">×</button></div>
+  <form id="materialForm">
+   <div class="form">
+    <div class="field"><label for="project">Проект</label><select id="project" required><option value="matsuo agency">matsuo agency</option><option value="matsuo dispatch">matsuo dispatch</option><option value="matsuo chat">matsuo chat</option><option value="matsuo kf">matsuo kf</option></select></div>
+    <div class="field"><label for="placement">Размещение</label><select id="placement"><option value="story">Сторис</option><option value="feed">Лента</option></select></div>
+    <div class="field full"><label for="kind">Формат</label><select id="kind"></select></div>
+    <div class="field full" id="copyField"><label for="copy">Рекламный текст — обязательно</label><textarea id="copy" placeholder="Добавьте рекламный текст для публикации..."></textarea></div>
+    <div class="field full"><label for="file">Файл с устройства</label><input id="file" type="file" accept="image/*,video/*"><div class="filehint" id="fileHint">Сторис: баннер или видео. Лента: рекламный баннер или свободное фото.</div></div>
+    <div class="field full"><label for="date">Дата публикации</label><input id="date" type="date" required></div>
+   </div>
+   <div class="modalfoot"><button type="button" class="subtle danger" id="deleteBtn" style="display:none;margin-right:auto">Удалить материал</button><button type="button" class="subtle" id="cancel">Отмена</button><button class="primary" type="submit">Сохранить</button></div>
+  </form>
+ </div>
+</div>
+<div class="modalback" id="confirmModal">
+ <div class="modal"><div class="modalhead"><h2>Подтверждение</h2><button class="close" id="confirmClose" aria-label="Закрыть">×</button></div>
+ <div class="confirmtext">Отменить завершение рассылки?<br><br>Вы действительно хотите отменить отметку о проведённой рассылке? День снова станет активным, и его можно будет редактировать.</div>
+ <div class="modalfoot"><button class="subtle danger" id="undoDone">Отменить рассылку</button><button class="primary" id="keepDone">Оставить как есть</button></div></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
 <script>
-  const names=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-  let shown=new Date();shown.setDate(1);
-  const titleMap={calendar:'Календарь размещений',tasks:'Задачи',materials:'Материалы',projects:'Проекты',team:'Команда',stats:'Статистика',archive:'Архив'};
-  function renderCalendar(){
-    document.getElementById('monthLabel').textContent=names[shown.getMonth()]+' '+shown.getFullYear();
-    const grid=document.getElementById('calendarGrid');grid.innerHTML='';
-    ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].forEach(x=>{const el=document.createElement('div');el.className='weekday';el.textContent=x;grid.append(el)});
-    const first=new Date(shown.getFullYear(),shown.getMonth(),1), offset=(first.getDay()+6)%7, count=new Date(shown.getFullYear(),shown.getMonth()+1,0).getDate(), prevCount=new Date(shown.getFullYear(),shown.getMonth(),0).getDate();
-    const today=new Date();
-    for(let i=0;i<42;i++){let day=i-offset+1,other=false,num=day;if(day<1){num=prevCount+day;other=true}else if(day>count){num=day-count;other=true}
-      const cell=document.createElement('div');cell.className='day'+(other?' other':'');
-      if(!other&&today.getFullYear()===shown.getFullYear()&&today.getMonth()===shown.getMonth()&&today.getDate()===num)cell.classList.add('today');
-      const badge=document.createElement('span');badge.className='num';badge.textContent=num;cell.append(badge);grid.append(cell);
-    }
-  }
-  function page(id){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===id));document.getElementById('pageTitle').textContent=titleMap[id]||'MATSUO ADD PLANNER'}
-  document.querySelectorAll('[data-page]').forEach(x=>x.addEventListener('click',()=>page(x.dataset.page)));
-  document.getElementById('prev').onclick=()=>{shown.setMonth(shown.getMonth()-1);renderCalendar()};
-  document.getElementById('next').onclick=()=>{shown.setMonth(shown.getMonth()+1);renderCalendar()};
-  document.getElementById('today').onclick=()=>{shown=new Date();shown.setDate(1);renderCalendar()};
-  const dlg=document.getElementById('draftDialog');
-  document.getElementById('addTask').onclick=()=>{document.getElementById('dialogTitle').textContent='Новая задача';dlg.showModal()};
-  document.getElementById('addMaterial').onclick=()=>{document.getElementById('dialogTitle').textContent='Добавить материал';dlg.showModal()};
-  renderCalendar();
+const $=s=>document.querySelector(s);
+const projects=['matsuo agency','matsuo dispatch','matsuo chat','matsuo kf'];
+const projectShort={'matsuo agency':'AG','matsuo dispatch':'DP','matsuo chat':'CH','matsuo kf':'KF'};
+const monthNames=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const schedule=[
+ {story:[['matsuo agency','banner'],['matsuo dispatch','video']],feed:[['matsuo chat','adbanner'],['matsuo kf','adbanner']]},
+ {story:[['matsuo chat','banner'],['matsuo kf','video']],feed:[['matsuo agency','adbanner'],['matsuo dispatch','adbanner']]},
+ {story:[['matsuo agency','video'],['matsuo chat','banner']],feed:[['matsuo dispatch','adbanner'],['matsuo kf','adbanner']]},
+ {story:[['matsuo dispatch','video'],['matsuo kf','banner']],feed:[['matsuo agency','photo'],['matsuo chat','photo']]},
+ {story:[['matsuo agency','video'],['matsuo kf','banner']],feed:[['matsuo dispatch','adbanner'],['matsuo chat','adbanner']]},
+ {story:[['matsuo dispatch','banner'],['matsuo chat','video']],feed:[['matsuo agency','adbanner'],['matsuo kf','adbanner']]},
+ {story:[['matsuo agency','banner'],['matsuo dispatch','video']],feed:[['matsuo chat','photo'],['matsuo kf','photo']]},
+ {story:[['matsuo chat','banner'],['matsuo kf','video']],feed:[['matsuo agency','adbanner'],['matsuo dispatch','adbanner']]},
+ {story:[['matsuo agency','video'],['matsuo dispatch','banner']],feed:[['matsuo chat','adbanner'],['matsuo kf','adbanner']]},
+ {story:[['matsuo dispatch','video'],['matsuo kf','banner']],feed:[['matsuo agency','adbanner'],['matsuo chat','adbanner']]},
+ {story:[['matsuo agency','banner'],['matsuo chat','video']],feed:[['matsuo dispatch','photo'],['matsuo kf','photo']]},
+ {story:[['matsuo dispatch','banner'],['matsuo chat','video']],feed:[['matsuo agency','adbanner'],['matsuo kf','adbanner']]},
+ {story:[['matsuo agency','video'],['matsuo kf','banner']],feed:[['matsuo dispatch','adbanner'],['matsuo chat','adbanner']]},
+ {story:[['matsuo chat','banner'],['matsuo kf','video']],feed:[['matsuo agency','photo'],['matsuo dispatch','photo']]}
+];
+// Цикл начинается 1 декабря 2026 года и продолжается без сброса на границе месяцев.
+const anchor=new Date(2026,11,1);
+let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0};
+const keyDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const parseDate=s=>new Date(s+'T12:00:00');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),2500)}
+function dayPlan(date){const diff=Math.round((new Date(date.getFullYear(),date.getMonth(),date.getDate())-anchor)/86400000);return schedule[((diff%14)+14)%14]}
+function planFor(date){const k=keyDate(date);return overrides[k]||structuredClone(dayPlan(date))}
+function typeLabel(kind){return ({banner:'Баннер',video:'Видео',adbanner:'Рекламный баннер',photo:'Свободное фото'})[kind]||kind}
+function kindOptions(placement){return placement==='story'?[['banner','Баннер'],['video','Видео']]:[['adbanner','Рекламный баннер'],['photo','Свободное фото']]}
+function openDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){resolve(null);return}const req=indexedDB.open('MatsuoAddPlanner',1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+async function persist(){const state={materials:materials.map(({fileUrl,...m})=>m),completed,overrides};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
+async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{}}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
+function renderCalendar(){
+ $('#monthTitle').textContent=monthNames[view.getMonth()]+' '+view.getFullYear();
+ const first=new Date(view.getFullYear(),view.getMonth(),1),start=(first.getDay()+6)%7,count=new Date(view.getFullYear(),view.getMonth()+1,0).getDate(),total=Math.ceil((start+count)/7)*7;let out='';
+ for(let i=0;i<total;i++){const d=new Date(view.getFullYear(),view.getMonth(),i-start+1),inMonth=d.getMonth()===view.getMonth(),k=keyDate(d),done=!!completed[k],p=planFor(d),cls=['day',!inMonth?'muted':'',k===keyDate(selected)?'selected':'',k===keyDate(new Date())?'today':'',done?'completed':''].join(' ');
+ const story=p.story.map(x=>`<div class="planline"><span class="tag">S</span> ${projectShort[x[0]]} · ${typeLabel(x[1])}</div>`).join('');
+ const feed=p.feed.map(x=>`<div class="planline feed"><span class="tag">Л</span> ${projectShort[x[0]]} · ${typeLabel(x[1])}</div>`).join('');
+ out+=`<div class="${cls}" data-date="${k}" role="button" tabindex="0" aria-label="${d.toLocaleDateString('ru-RU')}${done?', рассылка завершена':''}"><div class="dayhead"><span class="num">${d.getDate()}</span>${done?'<span class="done-mark">✓</span>':''}</div><div class="dayplan">${story}${feed}</div></div>`;
+ }
+ $('#days').innerHTML=out;
+ document.querySelectorAll('.day').forEach(el=>{
+  const activate=()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);renderCalendar();renderDetail();};
+  el.addEventListener('click',activate);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}});
+ });
+}
+function renderDetail(){
+ const k=keyDate(selected),p=planFor(selected),done=!!completed[k];
+ $('#detailDate').innerHTML=`${selected.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}<small>План и материалы на выбранный день</small>`;
+ $('#doneBtn').classList.toggle('isdone',done);$('#doneBtn').textContent=done?'✓ Рассылка сделана':'Рассылка сделана';
+ $('#addDay').disabled=done;$('#addStory').disabled=done;$('#addFeed').disabled=done;
+ renderSlots('story',$('#stories'),p.story,k,done);renderSlots('feed',$('#feeds'),p.feed,k,done);
+}
+function renderSlots(place,el,slots,dateKey,done){
+ const list=materials.filter(m=>m.date===dateKey&&m.placement===place);
+ const name=place==='story'?'story':'feed';$('#'+name+'Count').textContent=`${slots.length} по плану · ${list.length} загружено`;
+ let html='';
+ slots.forEach((s,i)=>{const found=list.find(m=>m.project===s[0]&&m.kind===s[1]);html+=`<div class="slot ${place==='feed'?'feed':''}"><div class="slot-main"><div class="slot-project">${esc(s[0])}</div><div class="slot-type">${typeLabel(s[1])}</div><div class="slot-state">${found?'Файл прикреплён':'Материал ещё не загружен'}</div></div><div class="slot-buttons">${found?`<button class="mini" data-action="edit" data-id="${found.id}" ${done?'disabled':''}>Изменить</button>`:`<button class="mini" data-action="slotadd" data-project="${esc(s[0])}" data-placement="${place}" data-kind="${s[1]}" ${done?'disabled':''}>Прикрепить</button>`}<button class="mini" data-action="planedit" data-placement="${place}" data-index="${i}" ${done?'disabled':''}>План</button></div></div>`});
+ list.filter(m=>!slots.some(s=>s[0]===m.project&&s[1]===m.kind)).forEach(m=>{html+=materialCard(m,done)});
+ el.innerHTML=html||'<div class="empty">Нет назначений</div>';
+}
+function materialCard(m,done){const preview=m.fileUrl?(m.fileType?.startsWith('video/')?`<video src="${m.fileUrl}" muted></video>`:`<img src="${m.fileUrl}" alt="">`):'松';return `<article class="material-card"><div class="thumb">${preview}</div><div><div class="mname">${typeLabel(m.kind)}</div><div class="mproject">${esc(m.project)}</div><div class="mcopy">${esc(m.copy||'Файл не прикреплён')}</div></div><div class="mcontrols"><button class="mini" data-action="edit" data-id="${m.id}" ${done?'disabled':''}>Изменить</button><button class="mini" data-action="download" data-id="${m.id}">Скачать</button></div></article>`}
+function updateKindOptions(selectedKind){const place=$('#placement').value,opts=kindOptions(place);$('#kind').innerHTML=opts.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');if(selectedKind&&opts.some(o=>o[0]===selectedKind))$('#kind').value=selectedKind;$('#copyField').style.display=place==='feed'?'flex':'none';$('#copy').required=place==='feed';$('#file').accept=place==='story'?'image/*,video/*':'image/*';$('#fileHint').textContent=place==='story'?'Для сторис: изображение (баннер) или видео.':'Для ленты: изображение (рекламный баннер или свободное фото).'}
+function openModal(item=null,preset={}){
+ editing=item?.id||null;pendingFile=null;$('#materialForm').reset();$('#modalTitle').textContent=item?'Редактировать материал':'Добавить материал';$('#deleteBtn').style.display=item?'block':'none';
+ $('#project').value=item?.project||preset.project||'matsuo agency';$('#placement').value=item?.placement||preset.placement||'story';updateKindOptions(item?.kind||preset.kind);$('#date').value=item?.date||preset.date||keyDate(selected);$('#copy').value=item?.copy||'';$('#fileHint').textContent=item?.fileName||$('#fileHint').textContent;$('#file').value='';$('#modal').classList.add('open');
+}
+function closeModal(){$('#modal').classList.remove('open')}
+$('#placement').addEventListener('change',()=>updateKindOptions());
+$('#file').addEventListener('change',e=>{pendingFile=e.target.files[0]||null;if(pendingFile)$('#fileHint').textContent=pendingFile.name+' · '+Math.round(pendingFile.size/1024)+' КБ'});
+$('#materialForm').addEventListener('submit',async e=>{
+ e.preventDefault();const old=materials.find(m=>m.id===editing),place=$('#placement').value,kind=$('#kind').value,copy=$('#copy').value.trim(),file=pendingFile||old?.fileBlob||null;
+ if(place==='feed'&&!copy){toast('Для публикации в ленте обязательно добавьте текст.');$('#copy').focus();return}
+ if(!file){toast('Прикрепите файл перед сохранением.');return}
+ if(place==='feed'&&!file.type?.startsWith('image/')){toast('Для ленты можно прикрепить только изображение.');return}
+ if(place==='story'&&!(file.type?.startsWith('image/')||file.type?.startsWith('video/'))){toast('Для сторис нужен баннер или видео.');return}
+ const obj={id:editing||String(Date.now()),project:$('#project').value,placement:place,kind,date:$('#date').value,copy:place==='feed'?copy:'',fileBlob:file,fileUrl:URL.createObjectURL(file),fileType:file.type||old?.fileType||'',fileName:pendingFile?.name||old?.fileName||'Файл'};
+ if(editing)materials=materials.map(m=>m.id===editing?obj:m);else materials.push(obj);
+ selected=parseDate(obj.date);await persist();closeModal();renderCalendar();renderDetail();toast('Материал сохранён на этом устройстве');
+});
+$('#deleteBtn').onclick=async()=>{if(!editing)return;materials=materials.filter(m=>m.id!==editing);await persist();closeModal();renderCalendar();renderDetail();toast('Материал удалён')};
+$('#close').onclick=closeModal;$('#cancel').onclick=closeModal;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()});
+$('#addBtn').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addDay').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addStory').onclick=()=>openModal(null,{date:keyDate(selected),placement:'story'});$('#addFeed').onclick=()=>openModal(null,{date:keyDate(selected),placement:'feed'});
+$('#prev').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar()};$('#next').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar()};$('#todayBtn').onclick=()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
+$('#doneBtn').onclick=async()=>{const k=keyDate(selected);if(completed[k]){toast('Для отмены отметки дважды нажмите на ячейку дня.');return}completed[k]=true;await persist();renderCalendar();renderDetail();toast('День отмечен как завершённый')};
+let pendingUndo=null;function closeConfirm(){$('#confirmModal').classList.remove('open');pendingUndo=null}
+$('#confirmClose').onclick=closeConfirm;$('#keepDone').onclick=closeConfirm;$('#confirmModal').addEventListener('click',e=>{if(e.target===$('#confirmModal'))closeConfirm()});
+$('#undoDone').onclick=async()=>{if(pendingUndo){delete completed[pendingUndo];await persist();if(pendingUndo===keyDate(selected))renderDetail();renderCalendar();toast('Отметка о рассылке отменена')}closeConfirm()};
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action;
+ if(action==='slotadd'){openModal(null,{date:keyDate(selected),project:b.dataset.project,placement:b.dataset.placement,kind:b.dataset.kind});return}
+ if(action==='planedit'){const place=b.dataset.placement,index=Number(b.dataset.index),p=planFor(selected),entry=p[place][index];const newProject=prompt('Проект (matsuo agency / matsuo dispatch / matsuo chat / matsuo kf):',entry[0]);if(newProject===null)return;if(!projects.includes(newProject.trim())){toast('Выберите один из четырёх проектов.');return}const options=kindOptions(place).map(x=>x[0]);const newKind=prompt('Формат: '+options.join(' / '),entry[1]);if(newKind===null)return;if(!options.includes(newKind.trim())){toast('Недопустимый формат для этого размещения.');return}p[place][index]=[newProject.trim(),newKind.trim()];overrides[keyDate(selected)]=p;await persist();renderCalendar();renderDetail();toast('План дня изменён');return}
+ const m=materials.find(x=>x.id===b.dataset.id);if(!m)return;
+ if(action==='edit'){openModal(m);return}
+ if(action==='download'){if(!m.fileBlob){toast('Файл не найден');return}const url=URL.createObjectURL(m.fileBlob),a=document.createElement('a');a.href=url;a.download=m.fileName||'matsuo-file';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return}
+});
+async function init(){await restore();view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail()}
+init();
 </script>
 </body>
 </html>
