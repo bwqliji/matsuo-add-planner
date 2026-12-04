@@ -273,7 +273,7 @@ async function handle(request, env) {
       materialType = body.materialType;
     }
     if (!((placement === "story" && ["banner", "video"].includes(materialType)) ||
-          (placement === "feed" && ["adbanner", "photo"].includes(materialType))) {
+          (placement === "feed" && ["adbanner", "photo"].includes(materialType)))) {
       return error("FORMAT_MISMATCH", "Для Stories доступны баннер и видео, для Feed — рекламный баннер и фото", 400, headers);
     }
     if (hasAssignee) {
