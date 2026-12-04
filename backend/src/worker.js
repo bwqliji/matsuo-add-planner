@@ -528,7 +528,7 @@ async function handle(request, env) {
       return error("VALIDATION_ERROR", "Выберите 5, 15, 30 или 60 минут либо укажите время не дальше семи дней", 400, headers);
     }
     const batch = await env.DB.batch([
-      env.DB.prepare("UPDATE reminders SET scheduled_at=?,status='pending' WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
+      env.DB.prepare("UPDATE reminders SET scheduled_at=?,status='pending',sent_at=NULL WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
         .bind(snoozeUntil, reminderId, auth.user.id),
       env.DB.prepare("INSERT INTO reminder_snoozes(id,reminder_id,user_id,snooze_until) SELECT ?,?,?,? WHERE changes()=1")
         .bind(id(), reminderId, auth.user.id, snoozeUntil)
