@@ -240,3 +240,15 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertEqual(config["r2_buckets"][0]["binding"], "FILES")
         self.assertEqual(config["triggers"]["crons"], ["* * * * *"])
 
+    def test_mailing_done_marker_is_server_synced_and_distinct_from_workday_close(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn("workday_mailing_marks", source)
+        self.assertIn("mailingMarkMatch && (method === \"POST\" || method === \"DELETE\")", source)
+        self.assertIn("'workday.mailing_done'", source)
+        self.assertIn("'workday.mailing_undone'", source)
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("serverMailingMarks", frontend)
+        self.assertIn("'/workdays/'+k+'/mailing-done'", frontend)
+        self.assertIn("'/workdays/'+pendingUndo+'/mailing-done'", frontend)
+        self.assertIn("local calendar import", frontend.lower())
+
