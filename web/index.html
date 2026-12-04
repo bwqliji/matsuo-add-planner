@@ -174,6 +174,7 @@
    <div class="form">
     <div class="field full"><label for="planProject">Проект</label><select id="planProject" required><option value="matsuo agency">matsuo agency</option><option value="matsuo dispatch">matsuo dispatch</option><option value="matsuo chat">matsuo chat</option><option value="matsuo kf">matsuo kf</option></select></div>
     <div class="field full"><label for="planKind">Формат размещения</label><select id="planKind" required></select></div>
+     <div class="field full" id="planAssigneeField"><label for="planAssignee">Ответственный</label><select id="planAssignee"><option value="">Не назначен</option></select></div>
    </div>
    <div class="modalfoot"><button type="button" class="subtle" id="planCancel">Отмена</button><button class="primary" type="submit">Сохранить назначение</button></div>
   </form>
@@ -204,7 +205,7 @@ const schedule=[
 ];
 // Цикл начинается 1 декабря 2026 года и продолжается без сброса на границе месяцев.
 const anchor=new Date(2026,11,1);
-let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},serverCalendar=null,serverSlotMeta={};
+let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},serverCalendar=null,serverSlotMeta={},calendarUsers=[];
 const keyDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parseDate=s=>new Date(s+'T12:00:00');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -264,6 +265,10 @@ function openPlanEditor(placement,index){
  if(!entry)return;
  pendingPlanEdit={placement,index,slotMeta:serverSlotMeta[keyDate(selected)]?.[placement]?.[index]||null};
  $('#planProject').value=entry[0];
+ const meta=pendingPlanEdit.slotMeta;
+ $('#planAssignee').innerHTML='<option value="">Не назначен</option>'+calendarUsers.map(user=>'<option value="'+esc(user.id)+'">'+esc(user.displayName)+'</option>').join('');
+ $('#planAssignee').value=meta?.assigneeId||'';
+ $('#planAssigneeField').hidden=!meta||!calendarUsers.length;
  updatePlanKindOptions(entry[1]);
  $('#planModal').classList.add('open');
 }
@@ -281,7 +286,7 @@ $('#planForm').addEventListener('submit',async e=>{
   try{
    const meta=pendingPlanEdit.slotMeta;
    const projectId=({'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'})[project];
-   await apiRequest('/schedule-items/'+encodeURIComponent(meta.id),{method:'PATCH',body:JSON.stringify({projectId,materialType:kind,expectedVersion:meta.version})});
+   await apiRequest('/schedule-items/'+encodeURIComponent(meta.id),{method:'PATCH',body:JSON.stringify({projectId,materialType:kind,assigneeId:$('#planAssignee').value||null,expectedVersion:meta.version})});
    closePlanEditor();await loadServerCalendar();toast('Назначение сохранено на сервере');
   }catch(error){toast(error.message)}
   return;
@@ -356,6 +361,7 @@ async function loadServerCalendar(){
  try{await apiRequest('/calendar/generate',{method:'POST',body:JSON.stringify({from,to})});generated=true}
  catch(error){/* Read-only users may still load an already generated calendar. */}
  const result=await apiRequest('/calendar?from='+from+'&to='+to);
+ try{const users=await apiRequest('/users/assignees');calendarUsers=users.users||[]}catch(error){calendarUsers=[]}
  const next={},meta={};
  for(let day=1;day<=new Date(year,month+1,0).getDate();day++){
   const date=keyDate(new Date(year,month,day));next[date]={story:[],feed:[]};meta[date]={story:[],feed:[]};
