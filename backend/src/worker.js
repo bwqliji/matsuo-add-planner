@@ -423,8 +423,8 @@ async function handle(request, env) {
     const body = await readJson(request);
     const allowedTypes = ["image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","video/quicktime"];
     const name = typeof body?.fileName === "string" ? body.fileName.split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0,255) : "";
-    if (!name || !allowedTypes.includes(body?.contentType) || !Number.isInteger(body?.size) || body.size < 1 || body.size > 150 * 1024 * 1024) {
-      return error("INVALID_FILE", "Допустимы изображения и видео до 150 МБ", 400, headers);
+    if (!name || !allowedTypes.includes(body?.contentType) || !Number.isInteger(body?.size) || body.size < 1 || body.size > 90 * 1024 * 1024) {
+      return error("INVALID_FILE", "Допустимы изображения и видео до 90 МБ", 400, headers);
     }
     const uploadId = id();
     const key = "private/" + auth.user.id + "/" + uploadId;
@@ -606,6 +606,20 @@ async function handle(request, env) {
       env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'material.updated','material',?,?)")
         .bind(id(), auth.user.id, materialId, JSON.stringify({ date, projectId, placement, materialType, fileId }))
     ]);
+    if (current.file_id && current.file_id !== fileId) {
+      const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM materials WHERE file_id=?").bind(current.file_id).first();
+      if (!usage?.count) {
+        const oldFile = await env.DB.prepare("SELECT id,r2_key FROM files WHERE id=?").bind(current.file_id).first();
+        if (oldFile) {
+          if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+          await env.FILES.delete(oldFile.r2_key);
+          await env.DB.batch([
+            env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE file_id=?").bind(current.file_id),
+            env.DB.prepare("DELETE FROM files WHERE id=?").bind(current.file_id)
+          ]);
+        }
+      }
+    }
     return response({ ok: true, material: { id: materialId, date, projectId, placement, materialType, adText, fileId } }, 200, headers);
   }
 
@@ -617,6 +631,7 @@ async function handle(request, env) {
     const materialId = decodeURIComponent(materialMatch[1]);
     const current = await env.DB.prepare("SELECT id,file_id FROM materials WHERE id=?").bind(materialId).first();
     if (!current) return error("NOT_FOUND", "Материал не найден", 404, headers);
+    if (current.file_id && !env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
     await env.DB.prepare("DELETE FROM materials WHERE id=?").bind(materialId).run();
     if (current.file_id) {
       const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM materials WHERE file_id=?").bind(current.file_id).first();
