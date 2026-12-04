@@ -259,9 +259,30 @@ async function handle(request, env) {
   if (path === "/api/v1/reminders" && method === "GET") {
     const auth = await requireUser(request, env, headers);
     if (auth.response) return auth.response;
-    const rows = await env.DB.prepare("SELECT r.id,r.schedule_item_id AS scheduleItemId,r.reminder_type AS reminderType,r.scheduled_at AS scheduledAt,r.status,s.scheduled_date AS adDate,s.placement,p.name AS project FROM reminders r LEFT JOIN schedule_items s ON s.id=r.schedule_item_id LEFT JOIN projects p ON p.id=s.project_id WHERE r.user_id=? AND r.status IN ('pending','snoozed') AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 100")
+    const rows = await env.DB.prepare("SELECT r.id,r.schedule_item_id AS scheduleItemId,r.reminder_type AS reminderType,r.scheduled_at AS scheduledAt,r.bundle_date AS bundleDate,r.status FROM reminders r WHERE r.user_id=? AND r.status IN ('pending','snoozed') AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 100")
       .bind(auth.user.id).all();
-    return response({ ok: true, reminders: rows.results || [] }, 200, headers);
+    const reminders = rows.results || [];
+    if (reminders.length) {
+      const ids = reminders.map(item => item.id);
+      const marks = ids.map(() => "?").join(",");
+      const itemRows = await env.DB.prepare(
+        "SELECT ri.reminder_id AS reminderId,s.id AS scheduleItemId,s.scheduled_date AS adDate,s.placement,s.material_type AS materialType,s.status AS taskStatus,p.name AS project FROM reminder_items ri JOIN schedule_items s ON s.id=ri.schedule_item_id JOIN projects p ON p.id=s.project_id WHERE ri.reminder_id IN (" + marks + ") UNION ALL SELECT r.id AS reminderId,s.id AS scheduleItemId,s.scheduled_date AS adDate,s.placement,s.material_type AS materialType,s.status AS taskStatus,p.name AS project FROM reminders r JOIN schedule_items s ON s.id=r.schedule_item_id JOIN projects p ON p.id=s.project_id WHERE r.id IN (" + marks + ") AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=r.id)"
+      ).bind(...ids, ...ids).all();
+      const grouped = new Map();
+      for (const item of itemRows.results || []) {
+        if (!grouped.has(item.reminderId)) grouped.set(item.reminderId, []);
+        grouped.get(item.reminderId).push({
+          id: item.scheduleItemId, date: item.adDate, placement: item.placement,
+          materialType: item.materialType, status: item.taskStatus, project: item.project
+        });
+      }
+      for (const reminder of reminders) {
+        reminder.items = grouped.get(reminder.id) || [];
+        reminder.timezone = "Europe/Moscow";
+        reminder.timezoneLabel = "МСК";
+      }
+    }
+    return response({ ok: true, reminders }, 200, headers);
   }
   const reminderActionMatch = path.match(/^\/api\/v1\/reminders\/([^/]+)\/(snooze|dismiss)$/);
   if (reminderActionMatch && method === "POST") {
@@ -509,8 +530,11 @@ async function handle(request, env) {
       return error("VERSION_CONFLICT", "Задача уже изменена. Обновите календарь.", 409, headers);
     }
     if (["published", "cancelled"].includes(body.status)) {
-      await env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed')")
-        .bind(itemId).run();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed')").bind(itemId),
+        env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=?").bind(itemId),
+        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND id IN (SELECT ri.reminder_id FROM reminder_items ri) AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)").bind()
+      ]);
     }
     return response({ ok: true, item: { id: itemId, status: body.status, manuallyConfirmed: !!confirmed, version: body.expectedVersion + 1 } }, 200, headers);
   }
