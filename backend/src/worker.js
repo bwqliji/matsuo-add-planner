@@ -1059,6 +1059,8 @@ async function handle(request, env) {
           const existing = await env.DB.prepare("SELECT user_id FROM telegram_accounts WHERE telegram_id=?").bind(telegramId).first();
           if (existing && existing.user_id !== link.user_id) {
             await sendTelegramMessage(env, chatId, "Этот Telegram уже привязан к другой учётной записи. Сначала отвяжите его от прежнего аккаунта.");
+          } else if (existing && existing.user_id === link.user_id) {
+            await sendTelegramMessage(env, chatId, "Этот Telegram уже привязан к вашей учётной записи.");
           } else {
             const account = await env.DB.batch([
               env.DB.prepare("UPDATE telegram_link_tokens SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')")
