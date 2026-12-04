@@ -227,7 +227,7 @@ function renderCalendar(){
  }
  $('#days').innerHTML=out;
  document.querySelectorAll('.day').forEach(el=>{
-  const activate=()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);renderCalendar();renderDetail();};
+  const activate=async()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);renderCalendar();renderDetail();if(authUser)try{await loadServerMaterials(k)}catch(error){toast(error.message)}};
   el.addEventListener('click',activate);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}});
  });
 }
@@ -239,7 +239,7 @@ function renderDetail(){
  renderSlots('story',$('#stories'),p.story,k,done);renderSlots('feed',$('#feeds'),p.feed,k,done);
 }
 function renderSlots(place,el,slots,dateKey,done){
- const list=materials.filter(m=>m.date===dateKey&&m.placement===place);
+ const list=materials.filter(m=>m.date===dateKey&&m.placement===place).sort((a,b)=>Number(!!b.remote)-Number(!!a.remote));
  const name=place==='story'?'story':'feed';$('#'+name+'Count').textContent=`${slots.length} по плану · ${list.length} загружено`;
  let html='';
  slots.forEach((s,i)=>{const found=list.find(m=>m.project===s[0]&&m.kind===s[1]),meta=serverSlotMeta[dateKey]?.[place]?.[i],statusLabels={planned:'Запланировано',assigned:'Отправлено',published:'Опубликовано',transferred:'Передано',cancelled:'Отменено'},statusText=meta?' · '+(statusLabels[meta.status]||meta.status):'',assignee=meta?.assigneeId?calendarUsers.find(user=>user.id===meta.assigneeId)?.displayName:'',assigneeText=assignee?' · '+esc(assignee):'';html+=`<div class="slot ${place==='feed'?'feed':''}"><div class="slot-main"><div class="slot-project">${esc(s[0])}</div><div class="slot-type">${typeLabel(s[1])}</div><div class="slot-state">${found?'Файл прикреплён':'Материал ещё не загружен'}${statusText}${assigneeText}</div></div><div class="slot-buttons">${found?`<button class="mini" data-action="edit" data-id="${found.id}" ${done?'disabled':''}>Изменить</button>`:`<button class="mini" data-action="slotadd" data-project="${esc(s[0])}" data-placement="${place}" data-kind="${s[1]}" ${done?'disabled':''}>Прикрепить</button>`}${meta?.status==='assigned'?`<button class="mini" data-task-action="publish" data-task-id="${esc(meta.id)}" data-version="${meta.version}">Опубликовано</button>`:''}<button class="mini" data-action="planedit" data-placement="${place}" data-index="${i}" ${done?'disabled':''}>План</button></div></div>`});
@@ -300,19 +300,33 @@ $('#planForm').addEventListener('submit',async e=>{
 $('#placement').addEventListener('change',()=>updateKindOptions());
 $('#file').addEventListener('change',e=>{pendingFile=e.target.files[0]||null;if(pendingFile)$('#fileHint').textContent=pendingFile.name+' · '+Math.round(pendingFile.size/1024)+' КБ'});
 $('#materialForm').addEventListener('submit',async e=>{
- e.preventDefault();const old=materials.find(m=>m.id===editing),place=$('#placement').value,kind=$('#kind').value,copy=$('#copy').value.trim(),file=pendingFile||old?.fileBlob||null;
+ e.preventDefault();const old=materials.find(m=>m.id===editing),place=$('#placement').value,kind=$('#kind').value,copy=$('#copy').value.trim(),file=pendingFile||old?.fileBlob||null,date=$('#date').value;
  if(place==='feed'&&!copy){toast('Для публикации в ленте обязательно добавьте текст.');$('#copy').focus();return}
+ if(authUser){
+  if(!file&&!old?.fileId){toast('Прикрепите файл перед сохранением.');return}
+  if(file&&place==='feed'&&!file.type?.startsWith('image/')){toast('Для ленты можно прикрепить только изображение.');return}
+  if(file&&place==='story'&&!(file.type?.startsWith('image/')||file.type?.startsWith('video/'))){toast('Для сторис нужен баннер или видео.');return}
+  try{
+   const fileId=pendingFile?await uploadServerFile(pendingFile):old?.fileId;
+   const payload={date,projectId:({'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'})[$('#project').value],placement:place,materialType:kind,adText:place==='feed'?copy:'',fileId};
+   if(old?.remote)await apiRequest('/materials/'+encodeURIComponent(old.id),{method:'PATCH',body:JSON.stringify(payload)});
+   else await apiRequest('/materials',{method:'POST',body:JSON.stringify(payload)});
+   materials=materials.filter(item=>item.id!==editing||item.remote);
+   selected=parseDate(date);await loadServerMaterials(date);closeModal();renderCalendar();renderDetail();toast('Материал сохранён на сервере');
+  }catch(error){toast(error.message)}
+  return;
+ }
  if(!file){toast('Прикрепите файл перед сохранением.');return}
  if(place==='feed'&&!file.type?.startsWith('image/')){toast('Для ленты можно прикрепить только изображение.');return}
  if(place==='story'&&!(file.type?.startsWith('image/')||file.type?.startsWith('video/'))){toast('Для сторис нужен баннер или видео.');return}
- const obj={id:editing||String(Date.now()),project:$('#project').value,placement:place,kind,date:$('#date').value,copy:place==='feed'?copy:'',fileBlob:file,fileUrl:URL.createObjectURL(file),fileType:file.type||old?.fileType||'',fileName:pendingFile?.name||old?.fileName||'Файл'};
+ const obj={id:editing||String(Date.now()),project:$('#project').value,placement:place,kind,date,copy:place==='feed'?copy:'',fileBlob:file,fileUrl:URL.createObjectURL(file),fileType:file.type||old?.fileType||'',fileName:pendingFile?.name||old?.fileName||'Файл'};
  if(editing)materials=materials.map(m=>m.id===editing?obj:m);else materials.push(obj);
  selected=parseDate(obj.date);await persist();closeModal();renderCalendar();renderDetail();toast('Материал сохранён на этом устройстве');
 });
-$('#deleteBtn').onclick=async()=>{if(!editing)return;materials=materials.filter(m=>m.id!==editing);await persist();closeModal();renderCalendar();renderDetail();toast('Материал удалён')};
+$('#deleteBtn').onclick=async()=>{if(!editing)return;const old=materials.find(m=>m.id===editing);if(authUser&&old?.remote){try{await apiRequest('/materials/'+encodeURIComponent(editing),{method:'DELETE'});materials=materials.filter(m=>m.id!==editing);await loadServerMaterials(old.date);closeModal();renderDetail();toast('Материал удалён с сервера')}catch(error){toast(error.message)}return}materials=materials.filter(m=>m.id!==editing);await persist();closeModal();renderCalendar();renderDetail();toast('Материал удалён')};
 $('#close').onclick=closeModal;$('#cancel').onclick=closeModal;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()});
 $('#addBtn').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addDay').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addStory').onclick=()=>openModal(null,{date:keyDate(selected),placement:'story'});$('#addFeed').onclick=()=>openModal(null,{date:keyDate(selected),placement:'feed'});
-$('#prev').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#next').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#todayBtn').onclick=async()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();if(authUser)await loadServerCalendar();$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
+$('#prev').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#next').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#todayBtn').onclick=async()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();if(authUser){await loadServerCalendar();await loadServerMaterials(keyDate(selected))}$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
 $('#doneBtn').onclick=async()=>{const k=keyDate(selected);if(completed[k]){toast('Для отмены отметки дважды нажмите на ячейку дня.');return}completed[k]=true;await persist();renderCalendar();renderDetail();toast('День отмечен как завершённый')};
 let pendingUndo=null;function closeConfirm(){$('#confirmModal').classList.remove('open');pendingUndo=null}
 $('#confirmClose').onclick=closeConfirm;$('#keepDone').onclick=closeConfirm;$('#confirmModal').addEventListener('click',e=>{if(e.target===$('#confirmModal'))closeConfirm()});
@@ -332,7 +346,7 @@ document.addEventListener('click',async e=>{
  if(action==='planedit'){openPlanEditor(b.dataset.placement,Number(b.dataset.index));return}
  const m=materials.find(x=>x.id===b.dataset.id);if(!m)return;
  if(action==='edit'){openModal(m);return}
- if(action==='download'){if(!m.fileBlob){toast('Файл не найден');return}const url=URL.createObjectURL(m.fileBlob),a=document.createElement('a');a.href=url;a.download=m.fileName||'matsuo-file';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return}
+ if(action==='download'){if(m.fileId&&m.fileUrl){const a=document.createElement('a');a.href=m.fileUrl;a.download=m.fileName||'matsuo-file';a.click();return}if(!m.fileBlob){toast('Файл не найден');return}const url=URL.createObjectURL(m.fileBlob),a=document.createElement('a');a.href=url;a.download=m.fileName||'matsuo-file';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return}
 });
 let authUser=null,csrfToken='',apiReady=false;
 const API_BASE='/api/v1';
@@ -388,6 +402,25 @@ async function loadServerCalendar(){
  renderCalendar();renderDetail();
  if(!generated&&!(result.items||[]).length)toast('Серверный календарь пуст: для создания плана нужны права управления календарём.');
 }
+async function loadServerMaterials(date){
+ if(!authUser)return;
+ const result=await apiRequest('/materials?date='+encodeURIComponent(date));
+ const projectMap={'matsuo-agency':'matsuo agency','matsuo-dispatch':'matsuo dispatch','matsuo-chat':'matsuo chat','matsuo-kf':'matsuo kf'};
+ const remote=(result.materials||[]).map(item=>({
+  id:item.id,remote:true,project:projectMap[item.projectId]||item.projectId,placement:item.placement,
+  kind:item.materialType,date:item.date,copy:item.adText||'',fileId:item.fileId,
+  fileName:item.fileName||'Файл',fileType:item.contentType||'',fileUrl:item.fileId?'/api/v1/files/'+encodeURIComponent(item.fileId)+'/content':''
+ }));
+ materials=materials.filter(item=>!(item.remote&&item.date===date)).concat(remote);
+ renderDetail();
+}
+async function uploadServerFile(file){
+ const started=await apiRequest('/files',{method:'POST',body:JSON.stringify({fileName:file.name,contentType:file.type,size:file.size})});
+ const response=await fetch(started.uploadUrl,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':file.type,'X-CSRF-Token':csrfToken},body:file});
+ let result={};try{result=await response.json()}catch(error){}
+ if(!response.ok)throw new Error(result?.error?.message||'Не удалось загрузить файл в R2');
+ return result.fileId;
+}
 async function loadReminderData(){
  const settings=await apiRequest('/reminder-settings/me');
  reminderSettings={time:settings.settings.reminderTime||'18:00',enabled:settings.settings.enabled!==0,timezone:'Europe/Moscow'};
@@ -417,7 +450,7 @@ async function connectAccount(){
   $('#reminderSaveState').textContent='Вход выполнен, но API напоминаний пока не готово: '+error.message;
   $('#reminderCenterState').textContent='Ожидает настройки сервера';
  }
- try{await loadServerCalendar()}catch(error){toast('Не удалось загрузить серверный календарь: '+error.message)}
+ try{await loadServerCalendar();await loadServerMaterials(keyDate(selected))}catch(error){toast('Не удалось загрузить серверные данные: '+error.message)}
 }
 $('#ownerSetupForm').addEventListener('submit',async event=>{
  event.preventDefault();
