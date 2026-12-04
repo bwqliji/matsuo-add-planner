@@ -191,6 +191,57 @@ function rotationDayIndex(date) {
   return ((offset % ROTATION_TEMPLATE.length) + ROTATION_TEMPLATE.length) % ROTATION_TEMPLATE.length;
 }
 
+async function sendTelegramMessage(env, chatId, message) {
+  if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_NOT_CONFIGURED");
+  const result = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text: message, disable_web_page_preview: true })
+  });
+  const payload = await result.json().catch(() => ({}));
+  if (!result.ok || !payload.ok) throw new Error("TELEGRAM_DELIVERY_FAILED");
+  return payload.result;
+}
+async function deliverTelegramReminders(env) {
+  if (!env.TELEGRAM_BOT_TOKEN) return { sent: 0, skipped: "bot-token-not-configured" };
+  const due = await env.DB.prepare(
+    "SELECT r.id,r.user_id,r.schedule_item_id,t.telegram_id,u.display_name AS userName FROM reminders r JOIN telegram_accounts t ON t.user_id=r.user_id JOIN users u ON u.id=r.user_id AND u.is_active=1 WHERE r.status IN ('pending','snoozed') AND r.sent_at IS NULL AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 50"
+  ).all();
+  let sent = 0, failed = 0;
+  for (const reminder of due.results || []) {
+    const claim = await env.DB.prepare(
+      "UPDATE reminders SET sent_at='sending' WHERE id=? AND sent_at IS NULL AND status IN ('pending','snoozed')"
+    ).bind(reminder.id).run();
+    if (!claim.meta?.changes) continue;
+    try {
+      let rows = await env.DB.prepare(
+        "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType FROM reminder_items ri JOIN schedule_items s ON s.id=ri.schedule_item_id JOIN projects p ON p.id=s.project_id WHERE ri.reminder_id=? AND s.status IN ('assigned','transferred') ORDER BY s.placement,p.name"
+      ).bind(reminder.id).all();
+      if (!(rows.results || []).length && reminder.schedule_item_id) {
+        rows = await env.DB.prepare(
+          "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.id=? AND s.status IN ('assigned','transferred')"
+        ).bind(reminder.schedule_item_id).all();
+      }
+      if (!(rows.results || []).length) {
+        await env.DB.prepare("UPDATE reminders SET status='cancelled',sent_at=NULL WHERE id=? AND sent_at='sending'").bind(reminder.id).run();
+        continue;
+      }
+      const lines = rows.results.map(item =>
+        "• " + item.project + " — " + (item.placement === "story" ? "Stories" : "Feed") + " — " + item.materialType
+      );
+      const message = "Напоминание о рекламе · " + (rows.results[0].date || "сегодня") + " (МСК)\n\n" +
+        "Ответственный: " + reminder.userName + "\n" + lines.join("\n") +
+        "\n\nОткройте MATSUO ADD PLANNER и вручную отметьте публикацию.";
+      await sendTelegramMessage(env, reminder.telegram_id, message.slice(0, 3900));
+      await env.DB.prepare("UPDATE reminders SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sent_at='sending'").bind(reminder.id).run();
+      sent++;
+    } catch (error) {
+      await env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE id=? AND sent_at='sending'").bind(reminder.id).run();
+      failed++;
+    }
+  }
+  return { sent, failed };
+}
 async function buildWorkdayReport(env, workDate) {
   const rows = await env.DB.prepare(
     "SELECT s.status,p.id AS projectId,p.name AS project,s.placement,COUNT(*) AS total FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.scheduled_date=? GROUP BY s.status,p.id,p.name,s.placement ORDER BY p.name,s.placement,s.status"
@@ -1297,9 +1348,10 @@ export default {
         env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
         generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
         cleanupExpiredUploads(env),
-        closeWorkdayAutomatically(env, controller.scheduledTime || Date.now())
+        closeWorkdayAutomatically(env, controller.scheduledTime || Date.now()),
+        deliverTelegramReminders(env)
       ]);
-      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close"];
+      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close", "telegram-reminder-delivery"];
       const failures = jobs.flatMap((job, index) => job.status === "rejected"
         ? [{ job: names[index], error: String(job.reason).slice(0, 300) }]
         : []);
