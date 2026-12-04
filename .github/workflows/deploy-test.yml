@@ -43,6 +43,8 @@ jobs:
           test -n "$APP_ORIGIN_TEST"
           test -n "$BOOTSTRAP_SECRET"
           test -n "$RATE_LIMIT_SECRET"
+          test "${#BOOTSTRAP_SECRET}" -ge 32
+          test "${#RATE_LIMIT_SECRET}" -ge 32
           python - <<'PY'
           import os, pathlib, re
           source = pathlib.Path("backend/wrangler.test.toml.example").read_text()
@@ -54,9 +56,12 @@ jobs:
           if "REPLACE_WITH_" in source:
               raise SystemExit("Unresolved test config placeholder")
           pathlib.Path("backend/wrangler.test.toml").write_text(source)
+          base = pathlib.Path("backend/stage1-reference/schema.sql").read_text()
+          base = base.replace("PRAGMA foreign_keys = ON;", "")
+          pathlib.Path("backend/test-base-schema.sql").write_text(base)
           PY
       - name: Initialize isolated test D1 schema
-        run: wrangler d1 execute matsuo-add-planner-test --remote --file=backend/stage1-reference/schema.sql --config backend/wrangler.test.toml
+        run: wrangler d1 execute matsuo-add-planner-test --remote --file=backend/test-base-schema.sql --config backend/wrangler.test.toml
       - name: Apply migrations 0002–0009 to test D1
         run: wrangler d1 migrations apply matsuo-add-planner-test --remote --config backend/wrangler.test.toml
       - name: Deploy isolated test Worker
