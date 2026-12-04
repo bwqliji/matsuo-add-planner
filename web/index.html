@@ -410,7 +410,7 @@ document.addEventListener('click',async e=>{
  if(action==='edit'){openModal(m);return}
  if(action==='download'){if(m.fileId&&m.fileUrl){const a=document.createElement('a');a.href=m.fileUrl;a.download=m.fileName||'matsuo-file';a.click();return}if(!m.fileBlob){toast('Файл не найден');return}const url=URL.createObjectURL(m.fileBlob),a=document.createElement('a');a.href=url;a.download=m.fileName||'matsuo-file';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return}
 });
-let authUser=null,csrfToken='',apiReady=false;
+let authUser=null,csrfToken='',apiReady=false,permissionEditorUserId=null;
 const API_BASE='/api/v1';
 async function apiRequest(path,options={}){
  const response=await fetch(API_BASE+path,{...options,credentials:'same-origin',headers:{'Content-Type':'application/json',...(csrfToken?{'X-CSRF-Token':csrfToken}:{}),...(options.headers||{})}});
@@ -419,6 +419,32 @@ async function apiRequest(path,options={}){
  return data;
 }
 function safeText(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+
+async function loadUserManagement(){
+ if(!authUser||!hasPermission('users.manage')){$('#userManagement').hidden=true;return}
+ $('#userManagement').hidden=false;
+ const result=await apiRequest('/users');
+ const canManageRoles=hasPermission('roles.manage');
+ $('#newUserRole').querySelector('option[value="admin"]').hidden=!canManageRoles;
+ $('#userList').innerHTML=(result.users||[]).map(user=>{
+  const role=user.roles?.[0]||'member',isOwner=user.roles?.includes('owner');
+  const roleControl=canManageRoles&&!isOwner?`<select data-user-role="${safeText(user.id)}"><option value="member" ${role==='member'?'selected':''}>Участник</option><option value="moderator" ${role==='moderator'?'selected':''}>Модератор</option><option value="admin" ${role==='admin'?'selected':''}>Администратор</option></select><button data-user-action="save-role" data-user-id="${safeText(user.id)}">Роль</button>`:'';
+  const permissionControl=canManageRoles&&!isOwner?`<button data-user-action="permissions" data-user-id="${safeText(user.id)}">Права</button>`:'';
+  const activeControl=isOwner?'Владелец':`<button data-user-action="toggle-active" data-user-id="${safeText(user.id)}" data-active="${user.isActive?'1':'0'}">${user.isActive?'Отключить':'Включить'}</button>`;
+  return `<article class="user-row"><div class="user-row-main"><strong>${safeText(user.displayName)}</strong><small>@${safeText(user.username)} · ${isOwner?'Владелец':role==='admin'?'Администратор':role==='moderator'?'Модератор':'Участник'} · ${user.isActive?'Активен':'Отключён'}</small></div><div class="user-row-actions">${roleControl}${permissionControl}${activeControl}</div></article>`;
+ }).join('')||'<div class="reminder-empty">Пока нет участников.</div>';
+}
+async function openPermissionEditor(userId){
+ permissionEditorUserId=userId;
+ const [catalog,current]=await Promise.all([apiRequest('/permissions'),apiRequest('/users/'+encodeURIComponent(userId)+'/permissions')]);
+ const overrides=new Map((current.permissions||[]).map(item=>[item.id,String(item.allowed)]));
+ $('#permissionControls').innerHTML=(catalog.permissions||[]).map(permission=>{
+  const selected=overrides.has(permission.id)?overrides.get(permission.id):'';
+  return `<label class="permission-row"><span>${safeText(permission.description)}<small> · ${safeText(permission.id)}</small></span><select data-permission-id="${safeText(permission.id)}"><option value="" ${selected===''?'selected':''}>По роли</option><option value="1" ${selected==='1'?'selected':''}>Разрешить</option><option value="0" ${selected==='0'?'selected':''}>Запретить</option></select></label>`;
+ }).join('');
+ $('#permissionModal').classList.add('open');
+}
+function closePermissionEditor(){permissionEditorUserId=null;$('#permissionModal').classList.remove('open')}
 function renderReminderSettings(){
  $('#reminderTime').value=reminderSettings.time||'18:00';
  $('#reminderEnabled').checked=reminderSettings.enabled!==false;
@@ -494,7 +520,7 @@ async function connectAccount(){
  let me;
  try{me=await apiRequest('/auth/me')}
  catch(error){
-  authUser=null;csrfToken='';apiReady=false;serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);
+  authUser=null;csrfToken='';apiReady=false;serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;
   renderCalendar();renderReminderSettings();renderReminderCenter([]);
   $('#reminderSaveState').textContent='Войдите для синхронизации настроек. Если база ещё не настроена, здесь появится форма владельца.';
   $('#ownerSetup').hidden=true;
@@ -513,6 +539,7 @@ async function connectAccount(){
   $('#reminderCenterState').textContent='Ожидает настройки сервера';
  }
  try{await loadServerCalendar();await loadServerMaterials(keyDate(selected))}catch(error){toast('Не удалось загрузить серверные данные: '+error.message)}
+ try{await loadUserManagement()}catch(error){$('#userManagement').hidden=true;toast('Не удалось загрузить список участников: '+error.message)}
 }
 $('#ownerSetupForm').addEventListener('submit',async event=>{
  event.preventDefault();
@@ -544,6 +571,45 @@ $('#loginForm').addEventListener('submit',async event=>{
   toast('Вход выполнен');
  }catch(error){toast(error.message)}
  finally{button.disabled=false;button.textContent='Войти'}
+});
+
+$('#createUserForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=$('#createUserForm button[type=submit]');button.disabled=true;
+ try{
+  await apiRequest('/users',{method:'POST',body:JSON.stringify({displayName:$('#newUserDisplayName').value.trim(),username:$('#newUserUsername').value.trim(),password:$('#newUserPassword').value,roleId:$('#newUserRole').value})});
+  $('#createUserForm').reset();await loadUserManagement();toast('Участник добавлен');
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false}
+});
+$('#userList').addEventListener('click',async event=>{
+ const button=event.target.closest('[data-user-action]');if(!button)return;
+ const userId=button.dataset.userId,action=button.dataset.userAction;button.disabled=true;
+ try{
+  if(action==='save-role'){
+   const roleId=document.querySelector('[data-user-role="'+CSS.escape(userId)+'"]').value;
+   await apiRequest('/users/'+encodeURIComponent(userId)+'/role',{method:'PATCH',body:JSON.stringify({roleId})});
+   await loadUserManagement();toast('Роль обновлена');
+  }else if(action==='toggle-active'){
+   await apiRequest('/users/'+encodeURIComponent(userId),{method:'PATCH',body:JSON.stringify({isActive:button.dataset.active!=='1'})});
+   await loadUserManagement();toast('Доступ участника обновлён');
+  }else if(action==='permissions'){
+   await openPermissionEditor(userId);
+  }
+ }catch(error){toast(error.message);button.disabled=false}
+});
+$('#permissionClose').onclick=closePermissionEditor;
+$('#permissionCancel').onclick=closePermissionEditor;
+$('#permissionModal').addEventListener('click',event=>{if(event.target===$('#permissionModal'))closePermissionEditor()});
+$('#permissionForm').addEventListener('submit',async event=>{
+ event.preventDefault();if(!permissionEditorUserId)return;
+ const permissions=[...$('#permissionControls').querySelectorAll('[data-permission-id]')].filter(select=>select.value!=='').map(select=>({id:select.dataset.permissionId,allowed:select.value==='1'}));
+ const button=$('#permissionForm button[type=submit]');button.disabled=true;
+ try{
+  await apiRequest('/users/'+encodeURIComponent(permissionEditorUserId)+'/permissions',{method:'PATCH',body:JSON.stringify({permissions})});
+  closePermissionEditor();await loadUserManagement();toast('Индивидуальные права сохранены');
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false}
 });
 $('#logoutButton').addEventListener('click',async()=>{
  try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);renderCalendar();renderDetail();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
