@@ -12,16 +12,16 @@
 | Вход | bootstrap, login, logout, me | Требует D1, миграцию 0003 и Worker Secrets |
 | Проекты | GET /api/v1/projects | Только чтение |
 | Календарь | GET /api/v1/calendar; POST /api/v1/calendar/generate | Генератор 14-дневного шаблона добавлен в Worker и имеет отдельный Node-тест алгоритма; проверка самого API в Cloudflare runtime/D1 и подключение интерфейса ещё впереди |
-| Назначения | PATCH /api/v1/schedule-items/{id} | Ручное изменение, optimistic concurrency |
+| Назначения | PATCH /api/v1/schedule-items/{id}; GET /api/v1/users/assignees | Ручное изменение, optimistic concurrency; назначение участника переводит задачу в «Отправлено» |
 | Передача | POST /api/v1/schedule-items/{id}/transfer | Есть история и очистка старых напоминаний |
-| Статусы | POST /api/v1/schedule-items/{id}/status | Запланировано/Отправлено/Опубликовано/Отменено; публикация вручную |
+| Статусы | POST /api/v1/schedule-items/{id}/status | Запланировано/Отправлено/Опубликовано/Отменено; кнопка ручного подтверждения публикации добавлена в интерфейс |
 | Настройки напоминаний | GET/PUT /api/v1/reminder-settings/me | Время Europe/Moscow |
 | Напоминания | GET /api/v1/reminders, snooze, dismiss | Нужны миграции 0004/0005 |
 | Планировщик | scheduled handler | Код есть; Cron Trigger не включён |
 
 ## Ещё не реализовано в Worker
 
-- Подключение серверного генератора календаря к интерфейсу и проверка его на тестовой D1/Cloudflare runtime.
+- Проверка серверной синхронизации календаря и статусов на тестовой D1/Cloudflare runtime.
 - Полный API управления участниками, ролями и индивидуальными правами.
 - CRUD материалов.
 - Загрузка, скачивание и удаление файлов через закрытый R2.
