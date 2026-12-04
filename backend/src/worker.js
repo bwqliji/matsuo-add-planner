@@ -350,6 +350,10 @@ async function generateDailyReminderBundles(env, referenceTime = Date.now()) {
         env.DB.prepare("INSERT OR IGNORE INTO reminder_items(reminder_id,schedule_item_id) SELECT id,? FROM reminders WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed')")
           .bind(taskId, user.id, localDate)
       );
+      statements.push(
+        env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed') AND changes()=1")
+          .bind(user.id, localDate)
+      );
     }
     await env.DB.batch(statements);
   }
