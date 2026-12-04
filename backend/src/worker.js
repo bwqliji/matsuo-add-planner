@@ -1057,7 +1057,7 @@ async function handle(request, env) {
       } else {
         const tokenHash = await digest(code);
         const link = await env.DB.prepare(
-          "SELECT id,user_id FROM telegram_link_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+          "SELECT t.id,t.user_id FROM telegram_link_tokens t JOIN users u ON u.id=t.user_id AND u.is_active=1 WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
         ).bind(tokenHash).first();
         if (!link) {
           await sendTelegramMessage(env, chatId, "Код не найден или срок его действия истёк. Получите новый код на сайте.");
@@ -1133,6 +1133,9 @@ async function handle(request, env) {
     if (csrfError) return csrfError;
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !env.APP_ORIGIN) {
       return error("TELEGRAM_NOT_CONFIGURED", "Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET в Worker Secrets и укажите APP_ORIGIN", 503, headers);
+    }
+    if (!/^[A-Za-z0-9_-]{32,256}$/.test(env.TELEGRAM_WEBHOOK_SECRET)) {
+      return error("INVALID_TELEGRAM_SECRET", "TELEGRAM_WEBHOOK_SECRET должен содержать 32–256 символов A–Z, a–z, 0–9, _ или -", 400, headers);
     }
     const webhookUrl = new URL("/api/v1/telegram/webhook", env.APP_ORIGIN).toString();
     const result = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/setWebhook", {
