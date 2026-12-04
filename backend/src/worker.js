@@ -1022,6 +1022,123 @@ async function handle(request, env) {
 
 
 
+
+  if (path === "/api/v1/telegram/webhook" && method === "POST") {
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET ||
+        !equalConstantTime(request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "", env.TELEGRAM_WEBHOOK_SECRET)) {
+      return error("UNAUTHORIZED", "Недействительный webhook secret", 401, headers);
+    }
+    const update = await readJson(request);
+    const message = update?.message;
+    if (!message?.from?.id || !message?.chat?.id || typeof message.text !== "string") {
+      return response({ ok: true }, 200, headers);
+    }
+    if (message.chat.type !== "private") return response({ ok: true }, 200, headers);
+    const telegramId = String(message.from.id);
+    const chatId = String(message.chat.id);
+    const text = message.text.trim();
+    if (text.startsWith("/start")) {
+      const linked = await env.DB.prepare(
+        "SELECT u.display_name AS displayName FROM telegram_accounts t JOIN users u ON u.id=t.user_id WHERE t.telegram_id=? AND u.is_active=1"
+      ).bind(telegramId).first();
+      await sendTelegramMessage(env, chatId, linked
+        ? "Аккаунт MATSUO ADD PLANNER уже привязан к " + linked.displayName + ". Персональные напоминания будут приходить сюда."
+        : "Это бот MATSUO ADD PLANNER. Чтобы привязать аккаунт, войдите на сайт, откройте настройки Telegram, получите код и отправьте сюда команду /link ВАШ_КОД.");
+    } else if (text.startsWith("/link ")) {
+      const code = text.slice(6).trim();
+      if (code.length < 20 || code.length > 100) {
+        await sendTelegramMessage(env, chatId, "Код привязки некорректен. Получите новый код на сайте.");
+      } else {
+        const tokenHash = await digest(code);
+        const link = await env.DB.prepare(
+          "SELECT id,user_id FROM telegram_link_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+        ).bind(tokenHash).first();
+        if (!link) {
+          await sendTelegramMessage(env, chatId, "Код не найден или срок его действия истёк. Получите новый код на сайте.");
+        } else {
+          const existing = await env.DB.prepare("SELECT user_id FROM telegram_accounts WHERE telegram_id=?").bind(telegramId).first();
+          if (existing && existing.user_id !== link.user_id) {
+            await sendTelegramMessage(env, chatId, "Этот Telegram уже привязан к другой учётной записи. Сначала отвяжите его от прежнего аккаунта.");
+          } else {
+            const account = await env.DB.batch([
+              env.DB.prepare("UPDATE telegram_link_tokens SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+                .bind(tokenHash),
+              env.DB.prepare("DELETE FROM telegram_accounts WHERE user_id=? AND telegram_id<>? AND EXISTS (SELECT 1 FROM telegram_link_tokens WHERE token_hash=? AND used_at IS NOT NULL)")
+                .bind(link.user_id, telegramId, tokenHash),
+              env.DB.prepare("INSERT INTO telegram_accounts(telegram_id,user_id,username,first_name) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM telegram_link_tokens WHERE token_hash=? AND used_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM telegram_accounts WHERE telegram_id=? AND user_id<>?)")
+                .bind(telegramId, link.user_id, message.from.username || null, message.from.first_name || null, tokenHash, telegramId, link.user_id),
+              env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'telegram.linked','user',?,? WHERE changes()=1")
+                .bind(id(), link.user_id, link.user_id, JSON.stringify({ telegramId }))
+            ]);
+            if (account[0]?.meta?.changes) {
+              await sendTelegramMessage(env, chatId, "Готово! Telegram привязан к MATSUO ADD PLANNER. Персональные напоминания будут приходить сюда.");
+            } else {
+              await sendTelegramMessage(env, chatId, "Код уже использован. Получите новый код на сайте.");
+            }
+          }
+        }
+      }
+    } else if (text.startsWith("/unlink")) {
+      await env.DB.prepare("DELETE FROM telegram_accounts WHERE telegram_id=?").bind(telegramId).run();
+      await sendTelegramMessage(env, chatId, "Telegram отвязан от MATSUO ADD PLANNER.");
+    } else {
+      await sendTelegramMessage(env, chatId, "Команды: /start — справка, /link КОД — привязать аккаунт, /unlink — отвязать Telegram.");
+    }
+    return response({ ok: true }, 200, headers);
+  }
+
+  if (path === "/api/v1/telegram/me" && method === "GET") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const account = await env.DB.prepare("SELECT telegram_id AS telegramId,username,first_name AS firstName,linked_at AS linkedAt FROM telegram_accounts WHERE user_id=?")
+      .bind(auth.user.id).first();
+    return response({ ok: true, linked: !!account, account: account || null }, 200, headers);
+  }
+
+  if (path === "/api/v1/telegram/link-token" && method === "POST") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const code = bytesToBase64(crypto.getRandomValues(new Uint8Array(24))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+    const tokenHash = await digest(code);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM telegram_link_tokens WHERE user_id=? AND used_at IS NULL").bind(auth.user.id),
+      env.DB.prepare("INSERT INTO telegram_link_tokens(id,user_id,token_hash,expires_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'))")
+        .bind(id(), auth.user.id, tokenHash)
+    ]);
+    return response({ ok: true, code, expiresInSeconds: 600, bot: "@MatsuoAddPlannerBot" }, 201, headers);
+  }
+
+  if (path === "/api/v1/telegram/me" && method === "DELETE") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    await env.DB.prepare("DELETE FROM telegram_accounts WHERE user_id=?").bind(auth.user.id).run();
+    await audit(env.DB, auth.user.id, "telegram.unlinked", "user", auth.user.id);
+    return response({ ok: true }, 200, headers);
+  }
+
+  if (path === "/api/v1/telegram/webhook/register" && method === "POST") {
+    const auth = await requirePermission(request, env, "telegram.manage", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !env.APP_ORIGIN) {
+      return error("TELEGRAM_NOT_CONFIGURED", "Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET в Worker Secrets и укажите APP_ORIGIN", 503, headers);
+    }
+    const webhookUrl = new URL("/api/v1/telegram/webhook", env.APP_ORIGIN).toString();
+    const result = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/setWebhook", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: webhookUrl, secret_token: env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ["message"] })
+    });
+    const payload = await result.json().catch(() => ({}));
+    if (!result.ok || !payload.ok) return error("TELEGRAM_WEBHOOK_FAILED", "Telegram не принял адрес webhook. Проверьте токен и публичный HTTPS-адрес.", 502, headers);
+    await audit(env.DB, auth.user.id, "telegram.webhook_registered", "telegram", null, { webhookUrl });
+    return response({ ok: true, webhookUrl }, 200, headers);
+  }
+
   if (path === "/api/v1/workdays" && method === "GET") {
     const auth = await requirePermission(request, env, "calendar.view", headers);
     if (auth.response) return auth.response;
