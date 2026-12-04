@@ -1,0 +1,214 @@
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const PASSWORD_ITERATIONS = 310000;
+const SESSION_DAYS = 7;
+const SESSION_COOKIE = "matsuo_session";
+function response(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
+}
+function error(code, message, status = 400, headers = {}) {
+  return response({ ok: false, error: { code, message } }, status, headers);
+}
+function id() { return crypto.randomUUID(); }
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+function base64ToBytes(value) { return Uint8Array.from(atob(value), char => char.charCodeAt(0)); }
+async function digest(value) {
+  return bytesToBase64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+}
+async function derivePassword(password, salt, iterations = PASSWORD_ITERATIONS) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: base64ToBytes(salt), iterations }, key, 256);
+  return bytesToBase64(bits);
+}
+async function createPassword(password) {
+  const salt = bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
+  return { salt, hash: await derivePassword(password, salt) };
+}
+function equalConstantTime(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let result = 0;
+  for (let i = 0; i < a.length; i++) result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return result === 0;
+}
+function readCookie(request, name) {
+  const cookies = request.headers.get("Cookie") || "";
+  const item = cookies.split(";").map(value => value.trim()).find(value => value.startsWith(name + "="));
+  if (!item) return null;
+  try { return decodeURIComponent(item.slice(name.length + 1)); } catch { return null; }
+}
+function cookieSettings(env) {
+  const sameSite = env.COOKIE_SAMESITE === "None" ? "None" : "Lax";
+  return "; Path=/api/v1; HttpOnly; Secure; SameSite=" + sameSite;
+}
+function cors(request, env) {
+  const origin = request.headers.get("Origin");
+  if (!origin || !env.APP_ORIGIN || origin !== env.APP_ORIGIN) return {};
+  return {
+    "access-control-allow-origin": env.APP_ORIGIN,
+    "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "Content-Type, X-CSRF-Token, X-Setup-Secret",
+    "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "access-control-max-age": "86400",
+    "vary": "Origin"
+  };
+}
+function validOrigin(request, env) { return !!env.APP_ORIGIN && request.headers.get("Origin") === env.APP_ORIGIN; }
+async function readJson(request) {
+  if (!(request.headers.get("Content-Type") || "").toLowerCase().includes("application/json")) return null;
+  return request.json().catch(() => null);
+}
+function validDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+async function audit(db, actor, action, entityType, entityId, details = {}) {
+  await db.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+    .bind(id(), actor || null, action, entityType, entityId || null, JSON.stringify(details)).run();
+}
+async function getUser(request, env) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  const tokenHash = await digest(token);
+  const row = await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.is_active,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.is_active=1")
+    .bind(tokenHash).first();
+  if (!row) return null;
+  const [roles, permissions, denied] = await Promise.all([
+    env.DB.prepare("SELECT r.id,r.name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?").bind(row.id).all(),
+    env.DB.prepare("SELECT DISTINCT p.id FROM permissions p JOIN role_permissions rp ON rp.permission_id=p.id JOIN user_roles ur ON ur.role_id=rp.role_id WHERE ur.user_id=? UNION SELECT permission_id AS id FROM user_permissions WHERE user_id=? AND allowed=1").bind(row.id, row.id).all(),
+    env.DB.prepare("SELECT permission_id FROM user_permissions WHERE user_id=? AND allowed=0").bind(row.id).all()
+  ]);
+  const deniedIds = new Set((denied.results || []).map(item => item.permission_id));
+  return {
+    id: row.id, username: row.username, displayName: row.display_name,
+    roles: roles.results || [],
+    permissions: (permissions.results || []).map(item => item.id).filter(value => !deniedIds.has(value)),
+    sessionId: row.session_id, csrfToken: await digest("matsuo-csrf:" + token)
+  };
+}
+function can(user, permission) {
+  return !!user && (user.roles.some(role => role.id === "owner") || user.permissions.includes(permission));
+}
+async function requireUser(request, env, headers) {
+  const user = await getUser(request, env);
+  return user ? { user } : { response: error("UNAUTHORIZED", "Требуется авторизация", 401, headers) };
+}
+async function requirePermission(request, env, permission, headers) {
+  const result = await requireUser(request, env, headers);
+  if (result.response) return result;
+  if (!can(result.user, permission)) return { response: error("FORBIDDEN", "Недостаточно прав", 403, headers) };
+  return result;
+}
+function requireCsrf(request, user, headers) {
+  const supplied = request.headers.get("X-CSRF-Token") || "";
+  return equalConstantTime(supplied, user.csrfToken) ? null : error("CSRF_FAILED", "Обновите страницу и повторите действие", 403, headers);
+}
+async function handle(request, env) {
+  if (!env.DB) return error("CONFIG_ERROR", "Не настроена база D1 с именем DB", 500);
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const method = request.method.toUpperCase();
+  const headers = cors(request, env);
+  if (method === "OPTIONS") {
+    if (!headers["access-control-allow-origin"]) return new Response(null, { status: 403 });
+    return new Response(null, { status: 204, headers });
+  }
+  if (request.headers.has("Origin") && !headers["access-control-allow-origin"]) return error("ORIGIN_DENIED", "Источник запроса не разрешён", 403);
+  if (path === "/api/health" && method === "GET") {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+    return response({ ok: true, service: "MATSUO ADD PLANNER API", database: "connected", initialized: row.count > 0 }, 200, headers);
+  }
+  if (path === "/api/v1/auth/bootstrap" && method === "POST") {
+    if (!validOrigin(request, env)) return error("ORIGIN_DENIED", "Источник запроса не разрешён", 403);
+    if (!env.BOOTSTRAP_SECRET) return error("BOOTSTRAP_DISABLED", "Первоначальная настройка не включена", 503, headers);
+    const supplied = request.headers.get("X-Setup-Secret") || "";
+    if (!equalConstantTime(supplied, env.BOOTSTRAP_SECRET)) return error("INVALID_SETUP_SECRET", "Неверный код настройки", 403, headers);
+    const body = await readJson(request);
+    if (!body || !/^[a-zA-Z0-9._-]{3,32}$/.test(body.username || "") || typeof body.displayName !== "string" ||
+        body.displayName.trim().length < 2 || typeof body.password !== "string" || body.password.length < 12 || body.password.length > 200) {
+      return error("VALIDATION_ERROR", "Укажите логин 3–32 символа, имя и пароль длиной от 12 до 200 символов", 400, headers);
+    }
+    const password = await createPassword(body.password);
+    const userId = id();
+    const inserted = await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,password_iterations) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM users)")
+      .bind(userId, body.username.trim(), body.displayName.trim(), password.hash, password.salt, PASSWORD_ITERATIONS).run();
+    if (!inserted.meta || inserted.meta.changes !== 1) return error("ALREADY_INITIALIZED", "Первоначальная настройка уже выполнена", 409, headers);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'owner')").bind(userId),
+      env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'owner.bootstrap','user',?,'{}')").bind(id(), userId, userId)
+    ]);
+    return response({ ok: true, message: "Владелец создан. Теперь выполните вход." }, 201, headers);
+  }
+  if (path === "/api/v1/auth/login" && method === "POST") {
+    if (!validOrigin(request, env)) return error("ORIGIN_DENIED", "Источник запроса не разрешён", 403);
+    const body = await readJson(request);
+    if (!body || typeof body.username !== "string" || typeof body.password !== "string" || body.username.length > 64 || body.password.length > 200) {
+      return error("VALIDATION_ERROR", "Введите логин и пароль", 400, headers);
+    }
+    const row = await env.DB.prepare("SELECT id,password_hash,password_salt,password_iterations,is_active FROM users WHERE username=? COLLATE NOCASE")
+      .bind(body.username.trim()).first();
+    if (!row || !row.is_active) return error("INVALID_CREDENTIALS", "Неверный логин или пароль", 401, headers);
+    const candidate = await derivePassword(body.password, row.password_salt, row.password_iterations);
+    if (!equalConstantTime(candidate, row.password_hash)) return error("INVALID_CREDENTIALS", "Неверный логин или пароль", 401, headers);
+    const token = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
+    const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+    await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)")
+      .bind(id(), row.id, await digest(token), expires).run();
+    await audit(env.DB, row.id, "auth.login", "user", row.id);
+    return response({ ok: true, csrfToken: await digest("matsuo-csrf:" + token), expiresAt: expires }, 200, {
+      ...headers, "set-cookie": SESSION_COOKIE + "=" + encodeURIComponent(token) + cookieSettings(env) + "; Expires=" + new Date(expires).toUTCString()
+    });
+  }
+  if (path === "/api/v1/auth/logout" && method === "POST") {
+    if (!validOrigin(request, env)) return error("ORIGIN_DENIED", "Источник запроса не разрешён", 403);
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    await env.DB.prepare("DELETE FROM sessions WHERE id=?").bind(auth.user.sessionId).run();
+    await audit(env.DB, auth.user.id, "auth.logout", "user", auth.user.id);
+    return response({ ok: true }, 200, { ...headers, "set-cookie": SESSION_COOKIE + "=; Max-Age=0" + cookieSettings(env) });
+  }
+  if (path === "/api/v1/auth/me" && method === "GET") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const user = auth.user;
+    return response({
+      ok: true,
+      user: { id: user.id, username: user.username, displayName: user.displayName, roles: user.roles, permissions: user.permissions },
+      csrfToken: user.csrfToken
+    }, 200, headers);
+  }
+  if (path === "/api/v1/projects" && method === "GET") {
+    const auth = await requirePermission(request, env, "calendar.view", headers);
+    if (auth.response) return auth.response;
+    const rows = await env.DB.prepare("SELECT id,name,short_code AS shortCode FROM projects WHERE is_active=1 ORDER BY name").all();
+    return response({ ok: true, projects: rows.results || [] }, 200, headers);
+  }
+  if (path === "/api/v1/calendar" && method === "GET") {
+    const auth = await requirePermission(request, env, "calendar.view", headers);
+    if (auth.response) return auth.response;
+    const from = url.searchParams.get("from") || "";
+    const to = url.searchParams.get("to") || "";
+    if (!validDate(from) || !validDate(to) || from > to) return error("VALIDATION_ERROR", "Укажите корректные даты from и to в формате YYYY-MM-DD", 400, headers);
+    const span = (Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000;
+    if (span > 92) return error("RANGE_TOO_LARGE", "За один запрос можно получить не более 93 календарных дней", 400, headers);
+    const rows = await env.DB.prepare("SELECT s.id,s.scheduled_date AS date,s.placement,s.material_type AS materialType,s.status,s.assignee_id AS assigneeId,s.original_assignee_id AS originalAssigneeId,s.assignment_locked AS assignmentLocked,s.manually_confirmed AS manuallyConfirmed,s.version,p.id AS projectId,p.name AS project,m.id AS materialId,m.ad_text AS adText,f.original_name AS fileName FROM schedule_items s JOIN projects p ON p.id=s.project_id LEFT JOIN materials m ON m.id=s.material_id LEFT JOIN files f ON f.id=m.file_id WHERE s.scheduled_date BETWEEN ? AND ? ORDER BY s.scheduled_date,s.placement,p.name,s.material_type")
+      .bind(from, to).all();
+    return response({ ok: true, from, to, items: rows.results || [] }, 200, headers);
+  }
+  return error("NOT_FOUND", "Маршрут не найден", 404, headers);
+}
+export default {
+  async fetch(request, env) {
+    try { return await handle(request, env); }
+    catch (cause) { return error("INTERNAL_ERROR", "Внутренняя ошибка сервера", 500, cors(request, env)); }
+  },
+  async scheduled(controller, env, ctx) {
+    if (env.DB) ctx.waitUntil(env.DB.prepare("INSERT INTO backup_log(id,backup_type,status,details_json) VALUES(?, 'cron-heartbeat','ok',?)")
+      .bind(id(), JSON.stringify({ cron: controller.cron, scheduledTime: controller.scheduledTime })).run());
+  }
+};
