@@ -56,6 +56,28 @@ function cors(request, env) {
   };
 }
 function validOrigin(request, env) { return !!env.APP_ORIGIN && request.headers.get("Origin") === env.APP_ORIGIN; }
+async function matchesFileSignature(stream, contentType) {
+  const reader = stream.getReader();
+  const bytes = [];
+  try {
+    while (bytes.length < 16) {
+      const part = await reader.read();
+      if (part.done) break;
+      for (const byte of part.value) bytes.push(byte);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const b = bytes;
+  const starts = values => values.every((value, index) => b[index] === value);
+  if (contentType === "image/jpeg") return starts([0xff,0xd8,0xff]);
+  if (contentType === "image/png") return starts([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+  if (contentType === "image/gif") return String.fromCharCode(...b.slice(0,6)) === "GIF87a" || String.fromCharCode(...b.slice(0,6)) === "GIF89a";
+  if (contentType === "image/webp") return String.fromCharCode(...b.slice(0,4)) === "RIFF" && String.fromCharCode(...b.slice(8,12)) === "WEBP";
+  if (contentType === "video/webm") return starts([0x1a,0x45,0xdf,0xa3]);
+  if (contentType === "video/mp4" || contentType === "video/quicktime") return String.fromCharCode(...b.slice(4,8)) === "ftyp";
+  return false;
+}
 async function readJson(request) {
   if (!(request.headers.get("Content-Type") || "").toLowerCase().includes("application/json")) return null;
   return request.json().catch(() => null);
@@ -453,7 +475,12 @@ async function handle(request, env) {
     if (incomingType !== upload.declared_content_type || incomingLength !== upload.expected_size_bytes) {
       return error("FILE_METADATA_MISMATCH", "Тип или размер файла не совпадает с заявленными данными", 400, headers);
     }
-    const object = await env.FILES.put(upload.r2_key, request.body, {
+    const [uploadStream, signatureStream] = request.body.tee();
+    if (!await matchesFileSignature(signatureStream, upload.declared_content_type)) {
+      await uploadStream.cancel();
+      return error("FILE_SIGNATURE_MISMATCH", "Содержимое файла не соответствует заявленному типу", 400, headers);
+    }
+    const object = await env.FILES.put(upload.r2_key, uploadStream, {
       httpMetadata: { contentType: upload.declared_content_type },
       customMetadata: { originalName: upload.original_name, uploadedBy: auth.user.id }
     });
