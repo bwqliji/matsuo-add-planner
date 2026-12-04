@@ -157,3 +157,26 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("function closeTransferModal()", frontend)
         self.assertIn("apiRequest('/schedule-items/'+encodeURIComponent(pendingTransfer.id)+'/transfer'", frontend)
 
+    def test_user_management_api_supports_roles_permissions_and_deactivation(self):
+        source = WORKER.read_text(encoding="utf-8")
+        for marker in (
+            'path === "/api/v1/users" && method === "GET"',
+            'path === "/api/v1/users" && method === "POST"',
+            'path === "/api/v1/permissions" && method === "GET"',
+            'userPermissionsMatch && method === "GET"',
+            'userPermissionsMatch && method === "PATCH"',
+            'userRoleMatch && method === "PATCH"',
+            'userMatch && method === "PATCH"',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, source)
+        self.assertIn("LAST_OWNER", source)
+        self.assertIn("SELF_DEACTIVATION", source)
+        self.assertIn("DELETE FROM sessions WHERE user_id=?", source)
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("async function loadUserManagement()", frontend)
+        self.assertIn("async function openPermissionEditor(userId)", frontend)
+        self.assertIn("data-user-action=\"save-role\"", frontend)
+        self.assertIn("data-user-action=\"permissions\"", frontend)
+        self.assertIn("Индивидуальные права", frontend)
+
