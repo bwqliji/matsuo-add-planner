@@ -10,6 +10,7 @@ MIGRATION_0004 = ROOT / "backend" / "migrations" / "0004_reminder_preferences.sq
 MIGRATION_0005 = ROOT / "backend" / "migrations" / "0005_grouped_daily_reminders.sql"
 MIGRATION_0006 = ROOT / "backend" / "migrations" / "0006_material_dates.sql"
 MIGRATION_0007 = ROOT / "backend" / "migrations" / "0007_telegram_linking.sql"
+MIGRATION_0008 = ROOT / "backend" / "migrations" / "0008_schedule_slot_order.sql"
 
 RATE_LIMIT_UPSERT = """
 INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at)
@@ -41,6 +42,14 @@ class SchemaMigrationTests(unittest.TestCase):
         self.db.executescript(MIGRATION_0005.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0006.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0007.read_text(encoding="utf-8"))
+        self.db.executescript(MIGRATION_0008.read_text(encoding="utf-8"))
+
+    def test_schedule_slot_order_migration_adds_indexed_order_column(self):
+        self.apply_all_migrations()
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(schedule_items)")}
+        self.assertIn("slot_order", columns)
+        indexes = {row[1] for row in self.db.execute("PRAGMA index_list(schedule_items)")}
+        self.assertIn("idx_schedule_items_date_placement_order", indexes)
 
     def test_telegram_link_migration_adds_one_time_token_table(self):
         self.apply_all_migrations()
