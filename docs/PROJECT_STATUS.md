@@ -154,3 +154,10 @@
 - Добавлен GET /api/v1/archive для опубликованных и отменённых размещений за выбранный период.
 - В интерфейсе добавлен архивный фильтр по датам и статусу с проектом, форматом, ответственным и названием файла.
 - Доступ ограничен разрешением archive.manage (Owner/Admin).
+
+## Подготовлен безопасный тестовый деплой
+- Добавлен ручной GitHub Actions workflow `Deploy test Worker (manual)` и отдельный `backend/wrangler.test.toml.example`.
+- Workflow применяет базовую схему и миграции 0002–0009 только к тестовой D1, разворачивает отдельный Worker `matsuo-add-planner-api-test`, задаёт Worker Secrets и проверяет /api/health.
+- Cron выключен по умолчанию и включается отдельным выбором после тестов.
+- Workflow не запускается автоматически и не меняет production.
+- Для первого запуска ещё нужны тестовая D1, тестовый R2 bucket, тестовый Pages origin, Cloudflare API token и GitHub Secrets/Variables.
