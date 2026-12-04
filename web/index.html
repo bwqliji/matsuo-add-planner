@@ -60,6 +60,11 @@
 .reminder-actions{display:flex;gap:7px;flex-wrap:wrap}
 .reminder-actions button{background:#281923;color:#e8dbe0;border:1px solid #563542;padding:8px 10px;font-size:9px}
 .reminder-actions button.done{background:#39202c;border-color:var(--pink);color:#f4dce5}
+.reminder-custom-snooze{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:9px;padding-top:9px;border-top:1px solid #392832}
+.reminder-custom-snooze label{font-size:9px;color:var(--muted)}
+.reminder-custom-snooze input{background:#100c10;border:1px solid #563542;color:var(--text);padding:7px;border-radius:2px;min-height:34px}
+.reminder-custom-snooze button{background:#281923;color:#e8dbe0;border:1px solid #8a6172;padding:8px 10px;font-size:9px;min-height:34px}
+@media(max-width:760px){.reminder-custom-snooze input{flex:1;min-width:120px}.reminder-custom-snooze button{width:100%}}
 .reminder-empty{padding:14px;border:1px dashed #49303a;color:var(--muted);font-size:10px;line-height:1.6}
 .reminder-error{color:#d99aaa}
 @media(max-width:760px){.reminder-auth{align-items:stretch;flex-direction:column}.reminder-auth form{display:grid;grid-template-columns:1fr}.reminder-auth input{width:100%;min-height:42px}.reminder-auth button{width:100%}.reminder-center{padding:12px}.reminder-actions button{flex:1;min-height:38px}}
@@ -330,7 +335,7 @@ function renderReminderCenter(reminders=[]){
  if(!reminders.length){list.innerHTML='<div class="reminder-empty">Сейчас нет наступивших напоминаний. Они появятся здесь в выбранное время размещения — по Москве.</div>';return}
  list.innerHTML=reminders.map(reminder=>{
   const items=(reminder.items||[]).map(item=>'<li>'+safeText(item.date)+' · '+safeText(item.project)+' · '+safeText(item.placement==='story'?'Stories':'Feed')+' · '+safeText(item.materialType)+'</li>').join('');
-  return '<article class="reminder-card"><div class="reminder-card-top"><strong>Реклама на '+safeText(reminder.bundleDate||reminder.items?.[0]?.date||'сегодня')+'</strong><span>'+safeText(new Date(reminder.scheduledAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}))+' МСК</span></div><ul class="reminder-items">'+(items||'<li>Нет актуальных задач</li>')+'</ul><div class="reminder-actions"><button class="done" data-reminder-action="dismiss" data-reminder-id="'+safeText(reminder.id)+'">Готово</button><button data-reminder-action="snooze" data-minutes="5" data-reminder-id="'+safeText(reminder.id)+'">+5 мин</button><button data-reminder-action="snooze" data-minutes="15" data-reminder-id="'+safeText(reminder.id)+'">+15 мин</button><button data-reminder-action="snooze" data-minutes="30" data-reminder-id="'+safeText(reminder.id)+'">+30 мин</button><button data-reminder-action="snooze" data-minutes="60" data-reminder-id="'+safeText(reminder.id)+'">+1 час</button></div></article>'
+  return '<article class="reminder-card"><div class="reminder-card-top"><strong>Реклама на '+safeText(reminder.bundleDate||reminder.items?.[0]?.date||'сегодня')+'</strong><span>'+safeText(new Date(reminder.scheduledAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}))+' МСК</span></div><ul class="reminder-items">'+(items||'<li>Нет актуальных задач</li>')+'</ul><div class="reminder-actions"><button class="done" data-reminder-action="dismiss" data-reminder-id="'+safeText(reminder.id)+'">Готово</button><button data-reminder-action="snooze" data-minutes="5" data-reminder-id="'+safeText(reminder.id)+'">+5 мин</button><button data-reminder-action="snooze" data-minutes="15" data-reminder-id="'+safeText(reminder.id)+'">+15 мин</button><button data-reminder-action="snooze" data-minutes="30" data-reminder-id="'+safeText(reminder.id)+'">+30 мин</button><button data-reminder-action="snooze" data-minutes="60" data-reminder-id="'+safeText(reminder.id)+'">+1 час</button></div><div class="reminder-custom-snooze"><label>Другое время (МСК)</label><input type="date" data-custom-date><input type="time" data-custom-time><button data-reminder-action="snooze-custom" data-reminder-id="'+safeText(reminder.id)+'">Отложить до выбранного времени</button></div></article>'
  }).join('');
 }
 async function loadReminderData(){
@@ -427,8 +432,22 @@ $('#reminderList').addEventListener('click',async event=>{
  try{
   const id=encodeURIComponent(button.dataset.reminderId);
   const action=button.dataset.reminderAction;
-  const body=action==='snooze'?{minutes:Number(button.dataset.minutes)}:{};
-  await apiRequest('/reminders/'+id+'/'+action,{method:'POST',body:JSON.stringify(body)});
+  let endpointAction=action;
+  let body={};
+  if(action==='snooze')body={minutes:Number(button.dataset.minutes)};
+  if(action==='snooze-custom'){
+   const card=button.closest('.reminder-card');
+   const date=card.querySelector('[data-custom-date]').value;
+   const time=card.querySelector('[data-custom-time]').value;
+   if(!date||!time){toast('Выберите дату и время по Москве');button.disabled=false;return}
+   const [year,month,day]=date.split('-').map(Number);
+   const [hour,minute]=time.split(':').map(Number);
+   const instant=new Date(Date.UTC(year,month-1,day,hour-3,minute));
+   if(!Number.isFinite(instant.getTime())||instant.getTime()<=Date.now()||instant.getTime()>Date.now()+7*86400000){toast('Укажите будущее время в пределах семи дней');button.disabled=false;return}
+   body={snoozeUntil:instant.toISOString()};
+   endpointAction='snooze';
+  }
+  await apiRequest('/reminders/'+id+'/'+endpointAction,{method:'POST',body:JSON.stringify(body)});
   await loadReminderData();
   toast(action==='dismiss'?'Напоминание закрыто':'Напоминание отложено · время МСК');
  }catch(error){toast(error.message);button.disabled=false}
