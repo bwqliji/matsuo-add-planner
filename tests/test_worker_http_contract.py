@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -229,4 +230,11 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("DELETE FROM reminder_items WHERE reminder_id IN", source)
         self.assertIn("LEFT JOIN user_reminder_preferences pref ON pref.user_id=r.user_id WHERE COALESCE(pref.enabled,1)=1", source)
         self.assertIn("UPDATE reminders SET sent_at=NULL WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed') AND changes()=1", source)
+
+    def test_worker_configuration_template_has_relative_entrypoint_and_bindings(self):
+        config = tomllib.loads((ROOT / "backend" / "wrangler.toml.example").read_text(encoding="utf-8"))
+        self.assertEqual(config["main"], "src/worker.js")
+        self.assertEqual(config["d1_databases"][0]["binding"], "DB")
+        self.assertEqual(config["r2_buckets"][0]["binding"], "FILES")
+        self.assertEqual(config["triggers"]["crons"], ["* * * * *"])
 
