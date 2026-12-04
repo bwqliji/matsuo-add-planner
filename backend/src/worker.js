@@ -122,12 +122,15 @@ async function loginRateLimitKeys(request, username, env) {
   return [ipKey, identityKey];
 }
 const RATE_LIMIT_UPSERT = "INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at) VALUES(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),1,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(bucket_key) DO UPDATE SET attempts=CASE WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN 1 ELSE login_rate_limits.attempts+1 END, window_started_at=CASE WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE login_rate_limits.window_started_at END, blocked_until=CASE WHEN login_rate_limits.blocked_until > strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN login_rate_limits.blocked_until WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN NULL WHEN login_rate_limits.attempts >= 5 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+15 minutes') ELSE NULL END, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-async function checkLoginRateLimit(db, keys) {
-  await db.batch(keys.map(key => db.prepare(RATE_LIMIT_UPSERT).bind(key)));
+async function getLoginRateLimitBlock(db, keys) {
   const placeholders = keys.map(() => "?").join(",");
   const row = await db.prepare("SELECT MAX(blocked_until) AS blocked_until FROM login_rate_limits WHERE bucket_key IN (" + placeholders + ") AND blocked_until > strftime('%Y-%m-%dT%H:%M:%fZ','now')")
     .bind(...keys).first();
   return row && row.blocked_until ? row.blocked_until : null;
+}
+async function recordLoginFailure(db, keys) {
+  await db.batch(keys.map(key => db.prepare(RATE_LIMIT_UPSERT).bind(key)));
+  return getLoginRateLimitBlock(db, keys);
 }
 async function clearLoginRateLimit(db, keys) {
   const placeholders = keys.map(() => "?").join(",");
@@ -177,22 +180,32 @@ async function handle(request, env) {
     }
     const bucketKeys = await loginRateLimitKeys(request, body.username, env);
     if (!bucketKeys) return error("RATE_LIMIT_NOT_CONFIGURED", "Защита входа не настроена", 503, headers);
-    const blockedUntil = await checkLoginRateLimit(env.DB, bucketKeys);
+    const blockedUntil = await getLoginRateLimitBlock(env.DB, bucketKeys);
     if (blockedUntil) {
       const retrySeconds = Math.max(1, Math.ceil((Date.parse(blockedUntil) - Date.now()) / 1000));
       return error("TOO_MANY_ATTEMPTS", "Слишком много попыток. Попробуйте позже.", 429, { ...headers, "retry-after": String(retrySeconds) });
     }
     const row = await env.DB.prepare("SELECT id,password_hash,password_salt,password_iterations,is_active FROM users WHERE username=? COLLATE NOCASE")
       .bind(body.username.trim()).first();
-    if (!row || !row.is_active) return error("INVALID_CREDENTIALS", "Неверный логин или пароль", 401, headers);
-    const candidate = await derivePassword(body.password, row.password_salt, row.password_iterations);
-    if (!equalConstantTime(candidate, row.password_hash)) return error("INVALID_CREDENTIALS", "Неверный логин или пароль", 401, headers);
+    let passwordMatches = false;
+    if (row && row.is_active) {
+      const candidate = await derivePassword(body.password, row.password_salt, row.password_iterations);
+      passwordMatches = equalConstantTime(candidate, row.password_hash);
+    }
+    if (!passwordMatches) {
+      const failureBlock = await recordLoginFailure(env.DB, bucketKeys);
+      if (failureBlock) {
+        const retrySeconds = Math.max(1, Math.ceil((Date.parse(failureBlock) - Date.now()) / 1000));
+        return error("TOO_MANY_ATTEMPTS", "Слишком много попыток. Попробуйте позже.", 429, { ...headers, "retry-after": String(retrySeconds) });
+      }
+      return error("INVALID_CREDENTIALS", "Неверный логин или пароль", 401, headers);
+    }
     const token = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
     const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
     await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)")
       .bind(id(), row.id, await digest(token), expires).run();
     await audit(env.DB, row.id, "auth.login", "user", row.id);
-    await clearLoginRateLimit(env.DB, bucketKeys);
+    await clearLoginRateLimit(env.DB, [bucketKeys[1]]);
     return response({ ok: true, csrfToken: await digest("matsuo-csrf:" + token), expiresAt: expires }, 200, {
       ...headers, "set-cookie": SESSION_COOKIE + "=" + encodeURIComponent(token) + cookieSettings(env) + "; Expires=" + new Date(expires).toUTCString()
     });
