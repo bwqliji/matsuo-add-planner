@@ -430,7 +430,7 @@ async function loadUserManagement(){
   const role=user.roles?.[0]||'member',isOwner=user.roles?.includes('owner');
   const roleControl=canManageRoles&&!isOwner?`<select data-user-role="${safeText(user.id)}"><option value="member" ${role==='member'?'selected':''}>Участник</option><option value="moderator" ${role==='moderator'?'selected':''}>Модератор</option><option value="admin" ${role==='admin'?'selected':''}>Администратор</option></select><button data-user-action="save-role" data-user-id="${safeText(user.id)}">Роль</button>`:'';
   const permissionControl=canManageRoles&&!isOwner?`<button data-user-action="permissions" data-user-id="${safeText(user.id)}">Права</button>`:'';
-  const activeControl=isOwner?'Владелец':`<button data-user-action="toggle-active" data-user-id="${safeText(user.id)}" data-active="${user.isActive?'1':'0'}">${user.isActive?'Отключить':'Включить'}</button>`;
+  const activeControl=isOwner?'Владелец':user.id===authUser.id?'Текущая учётная запись':`<button data-user-action="toggle-active" data-user-id="${safeText(user.id)}" data-active="${user.isActive?'1':'0'}">${user.isActive?'Отключить':'Включить'}</button>`;
   return `<article class="user-row"><div class="user-row-main"><strong>${safeText(user.displayName)}</strong><small>@${safeText(user.username)} · ${isOwner?'Владелец':role==='admin'?'Администратор':role==='moderator'?'Модератор':'Участник'} · ${user.isActive?'Активен':'Отключён'}</small></div><div class="user-row-actions">${roleControl}${permissionControl}${activeControl}</div></article>`;
  }).join('')||'<div class="reminder-empty">Пока нет участников.</div>';
 }
