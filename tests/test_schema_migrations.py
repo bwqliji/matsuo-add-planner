@@ -8,6 +8,7 @@ MIGRATION_0002 = ROOT / "backend" / "migrations" / "0002_workday_files_history.s
 MIGRATION_0003 = ROOT / "backend" / "migrations" / "0003_login_rate_limits.sql"
 MIGRATION_0004 = ROOT / "backend" / "migrations" / "0004_reminder_preferences.sql"
 MIGRATION_0005 = ROOT / "backend" / "migrations" / "0005_grouped_daily_reminders.sql"
+MIGRATION_0006 = ROOT / "backend" / "migrations" / "0006_material_dates.sql"
 
 RATE_LIMIT_UPSERT = """
 INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at)
@@ -37,6 +38,14 @@ class SchemaMigrationTests(unittest.TestCase):
         self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0004.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0005.read_text(encoding="utf-8"))
+        self.db.executescript(MIGRATION_0006.read_text(encoding="utf-8"))
+
+    def test_material_date_migration_adds_indexed_date_column(self):
+        self.apply_all_migrations()
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(materials)")}
+        self.assertIn("scheduled_date", columns)
+        indexes = {row[1] for row in self.db.execute("PRAGMA index_list(materials)")}
+        self.assertIn("idx_materials_scheduled_date", indexes)
 
     def test_base_schema_and_seed_data(self):
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
