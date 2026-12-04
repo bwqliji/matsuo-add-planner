@@ -32,6 +32,7 @@ class WorkerHttpContractTests(unittest.TestCase):
             'path === "/api/v1/projects" && method === "GET"',
             'path === "/api/v1/calendar" && method === "GET"',
             'path === "/api/v1/calendar/generate" && method === "POST"',
+            'path === "/api/v1/users/assignees" && method === "GET"',
             'path === "/api/v1/reminder-settings/me" && method === "GET"',
             'path === "/api/v1/reminder-settings/me" && method === "PUT"',
             'path === "/api/v1/reminders" && method === "GET"',
@@ -89,4 +90,17 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("serverCalendar=next;serverSlotMeta=meta", frontend)
         self.assertIn("if(authUser)await loadServerCalendar()", frontend)
         self.assertIn("serverCalendar=null;serverSlotMeta={}", frontend)
+
+    def test_assignment_sets_sent_status_and_publication_is_manual(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn('if (hasAssignee && assigneeId && current.status === "planned") nextStatus = "assigned"', source)
+        self.assertIn("task_status_history(id,schedule_item_id,old_status,new_status,changed_by,note)", source)
+        self.assertIn('path.match(/^\\/api\\/v1\\/schedule-items\\/([^/]+)\\/status$/)', source)
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("data-task-action=\"publish\"", frontend)
+        self.assertIn("status:'published'", frontend)
+
+    def test_frontend_does_not_clear_assignee_when_assignment_control_is_hidden(self):
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("if(!$('#planAssigneeField').hidden)patch.assigneeId=$('#planAssignee').value||null", frontend)
 
