@@ -234,6 +234,71 @@ async function handle(request, env) {
       csrfToken: user.csrfToken
     }, 200, headers);
   }
+  if (path === "/api/v1/reminder-settings/me" && method === "GET") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const row = await env.DB.prepare("SELECT reminder_time AS reminderTime,timezone,enabled FROM user_reminder_preferences WHERE user_id=?")
+      .bind(auth.user.id).first();
+    return response({ ok: true, settings: row || { reminderTime: "18:00", timezone: "Europe/Moscow", enabled: 1 } }, 200, headers);
+  }
+  if (path === "/api/v1/reminder-settings/me" && method === "PUT") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request);
+    if (!body || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(body.reminderTime || "") ||
+        (body.enabled !== undefined && typeof body.enabled !== "boolean")) {
+      return error("VALIDATION_ERROR", "Укажите время в формате ЧЧ:ММ и настройку включения", 400, headers);
+    }
+    await env.DB.prepare("INSERT INTO user_reminder_preferences(user_id,reminder_time,timezone,enabled,updated_at) VALUES(?,?,'Europe/Moscow',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id) DO UPDATE SET reminder_time=excluded.reminder_time,timezone='Europe/Moscow',enabled=excluded.enabled,updated_at=excluded.updated_at")
+      .bind(auth.user.id, body.reminderTime, body.enabled === false ? 0 : 1).run();
+    await audit(env.DB, auth.user.id, "reminders.settings_update", "user", auth.user.id, { reminderTime: body.reminderTime, enabled: body.enabled !== false });
+    return response({ ok: true, settings: { reminderTime: body.reminderTime, timezone: "Europe/Moscow", enabled: body.enabled === false ? 0 : 1 } }, 200, headers);
+  }
+  if (path === "/api/v1/reminders" && method === "GET") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const rows = await env.DB.prepare("SELECT r.id,r.schedule_item_id AS scheduleItemId,r.reminder_type AS reminderType,r.scheduled_at AS scheduledAt,r.status,s.scheduled_date AS adDate,s.placement,p.name AS project FROM reminders r LEFT JOIN schedule_items s ON s.id=r.schedule_item_id LEFT JOIN projects p ON p.id=s.project_id WHERE r.user_id=? AND r.status IN ('pending','snoozed') AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 100")
+      .bind(auth.user.id).all();
+    return response({ ok: true, reminders: rows.results || [] }, 200, headers);
+  }
+  const reminderActionMatch = path.match(/^\\/api\\/v1\\/reminders\\/([^/]+)\\/(snooze|dismiss)$/);
+  if (reminderActionMatch && method === "POST") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const reminderId = decodeURIComponent(reminderActionMatch[1]);
+    const action = reminderActionMatch[2];
+    const current = await env.DB.prepare("SELECT id,user_id,status FROM reminders WHERE id=?")
+      .bind(reminderId).first();
+    if (!current || current.user_id !== auth.user.id) return error("NOT_FOUND", "Напоминание не найдено", 404, headers);
+    if (!["pending", "snoozed"].includes(current.status)) return error("REMINDER_CLOSED", "Напоминание уже закрыто", 409, headers);
+    if (action === "dismiss") {
+      await env.DB.prepare("UPDATE reminders SET status='dismissed' WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
+        .bind(reminderId, auth.user.id).run();
+      return response({ ok: true, dismissed: true }, 200, headers);
+    }
+    const body = await readJson(request);
+    let snoozeUntil;
+    if (body && Number.isInteger(body.minutes) && [5, 15, 30, 60].includes(body.minutes)) {
+      snoozeUntil = new Date(Date.now() + body.minutes * 60000).toISOString();
+    } else if (body && typeof body.snoozeUntil === "string" && Number.isFinite(Date.parse(body.snoozeUntil)) &&
+        Date.parse(body.snoozeUntil) > Date.now() && Date.parse(body.snoozeUntil) <= Date.now() + 7 * 86400000) {
+      snoozeUntil = new Date(Date.parse(body.snoozeUntil)).toISOString();
+    } else {
+      return error("VALIDATION_ERROR", "Выберите 5, 15, 30 или 60 минут либо укажите время не дальше семи дней", 400, headers);
+    }
+    const batch = await env.DB.batch([
+      env.DB.prepare("UPDATE reminders SET scheduled_at=?,status='pending' WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
+        .bind(snoozeUntil, reminderId, auth.user.id),
+      env.DB.prepare("INSERT INTO reminder_snoozes(id,reminder_id,user_id,snooze_until) SELECT ?,?,?,? WHERE changes()=1")
+        .bind(id(), reminderId, auth.user.id, snoozeUntil)
+    ]);
+    if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) return error("REMINDER_CLOSED", "Напоминание уже закрыто", 409, headers);
+    return response({ ok: true, snoozedUntil: snoozeUntil }, 200, headers);
+  }
   if (path === "/api/v1/projects" && method === "GET") {
     const auth = await requirePermission(request, env, "calendar.view", headers);
     if (auth.response) return auth.response;
