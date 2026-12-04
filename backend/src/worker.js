@@ -465,12 +465,15 @@ async function handle(request, env) {
     const duplicateSlot = await env.DB.prepare("SELECT id FROM schedule_items WHERE scheduled_date=? AND placement=? AND project_id=? AND material_type=? AND id<>?")
       .bind(current.scheduled_date, placement, projectId, materialType, itemId).first();
     if (duplicateSlot) return error("SLOT_CONFLICT", "Такой слот уже занят другим назначением", 409, headers);
+    let nextStatus = current.status;
+    if (hasAssignee && assigneeId && current.status === "planned") nextStatus = "assigned";
+    if (hasAssignee && !assigneeId && current.status === "assigned") nextStatus = "planned";
     const oldValues = {
       projectId: current.project_id, placement: current.placement, materialType: current.material_type,
-      assigneeId: current.assignee_id, assignmentLocked: !!current.assignment_locked, version: current.version
+      assigneeId: current.assignee_id, status: current.status, assignmentLocked: !!current.assignment_locked, version: current.version
     };
     const newValues = {
-      projectId, placement, materialType, assigneeId, assignmentLocked: true, version: current.version + 1
+      projectId, placement, materialType, assigneeId, status: nextStatus, assignmentLocked: true, version: current.version + 1
     };
     const assignments = [];
     const values = [];
@@ -482,6 +485,7 @@ async function handle(request, env) {
       assignments.push("assignee_id=?");
       values.push(assigneeId);
     }
+    if (nextStatus !== current.status) { assignments.push("status=?"); values.push(nextStatus); }
     assignments.push("assignment_locked=1");
     assignments.push("version=version+1");
     assignments.push("updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
@@ -500,6 +504,9 @@ async function handle(request, env) {
       env.DB.prepare(updateSql).bind(...values, itemId, body.expectedVersion),
       env.DB.prepare(historySql).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason || null),
       env.DB.prepare(auditSql).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason || null })),
+      ...(nextStatus !== current.status ? [env.DB.prepare(
+        "INSERT INTO task_status_history(id,schedule_item_id,old_status,new_status,changed_by,note) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM schedule_items WHERE id=? AND version=? AND status=?)"
+      ).bind(id(), itemId, current.status, nextStatus, auth.user.id, "Статус изменён при назначении ответственного", itemId, body.expectedVersion + 1, nextStatus)] : []),
       ...reminderCleanup
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
