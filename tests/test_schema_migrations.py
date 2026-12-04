@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "backend" / "stage1-reference" / "schema.sql"
 MIGRATION_0002 = ROOT / "backend" / "migrations" / "0002_workday_files_history.sql"
 MIGRATION_0003 = ROOT / "backend" / "migrations" / "0003_login_rate_limits.sql"
+MIGRATION_0004 = ROOT / "backend" / "migrations" / "0004_reminder_preferences.sql"
 
 RATE_LIMIT_UPSERT = """
 INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at)
@@ -33,6 +34,7 @@ class SchemaMigrationTests(unittest.TestCase):
     def apply_all_migrations(self):
         self.db.executescript(MIGRATION_0002.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
+        self.db.executescript(MIGRATION_0004.read_text(encoding="utf-8"))
 
     def test_base_schema_and_seed_data(self):
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -43,7 +45,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.apply_all_migrations()
         self.apply_all_migrations()
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        for name in ("workday_closures", "workday_closure_events", "file_uploads", "schedule_item_history", "login_rate_limits"):
+        for name in ("workday_closures", "workday_closure_events", "file_uploads", "schedule_item_history", "login_rate_limits", "user_reminder_preferences"):
             self.assertIn(name, tables)
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
@@ -56,6 +58,38 @@ class SchemaMigrationTests(unittest.TestCase):
             for row in self.db.execute("PRAGMA foreign_key_list(" + table + ")")
         }
         self.assertTrue(expected.issubset(actual))
+
+    def test_reminder_preferences_and_snooze_are_persisted(self):
+        self.apply_all_migrations()
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("reminder-user", "reminder-user", "Reminder User", "hash", "salt"),
+        )
+        self.db.execute(
+            "INSERT INTO user_reminder_preferences(user_id,reminder_time,timezone,enabled) VALUES(?,?,?,1)",
+            ("reminder-user", "19:45", "Europe/Moscow"),
+        )
+        self.db.execute(
+            "INSERT INTO reminders(id,user_id,reminder_type,scheduled_at,status) VALUES(?,?,?,?,?)",
+            ("reminder-1", "reminder-user", "day_before", "2026-12-05T16:00:00.000Z", "pending"),
+        )
+        self.db.execute(
+            "UPDATE reminders SET scheduled_at=?,status='pending' WHERE id=?",
+            ("2026-12-05T16:15:00.000Z", "reminder-1"),
+        )
+        self.db.execute(
+            "INSERT INTO reminder_snoozes(id,reminder_id,user_id,snooze_until) VALUES(?,?,?,?)",
+            ("snooze-1", "reminder-1", "reminder-user", "2026-12-05T16:15:00.000Z"),
+        )
+        pref = self.db.execute(
+            "SELECT reminder_time,timezone,enabled FROM user_reminder_preferences WHERE user_id=?",
+            ("reminder-user",),
+        ).fetchone()
+        self.assertEqual(pref, ("19:45", "Europe/Moscow", 1))
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM reminder_snoozes WHERE reminder_id='reminder-1'").fetchone()[0],
+            1,
+        )
 
     def test_login_throttle_blocks_after_five_failed_attempts(self):
         self.db.executescript(MIGRATION_0003.read_text(encoding="utf-8"))
