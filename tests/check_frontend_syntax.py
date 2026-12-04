@@ -13,3 +13,12 @@ with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8") as handle:
     handle.flush()
     subprocess.run(["node", "--check", handle.name], check=True)
 print("Frontend JavaScript syntax: OK")
+
+proxy = Path(__file__).resolve().parents[1] / "functions" / "api" / "[[path]].js"
+subprocess.run(
+    ["node", "--input-type=module", "--check"],
+    input=proxy.read_text(encoding="utf-8"),
+    text=True,
+    check=True,
+)
+print("Pages API bridge syntax: OK")
