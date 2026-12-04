@@ -222,3 +222,10 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("createTelegramCode", frontend)
         self.assertIn("registerTelegramWebhook", frontend)
 
+    def test_reminder_preferences_reschedule_or_cancel_daily_bundles(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn("scheduled_at=strftime('%Y-%m-%dT%H:%M:%fZ',bundle_date || 'T' || ? || ':00','-3 hours')", source)
+        self.assertIn("status='cancelled',bundle_date=NULL,sent_at=NULL", source)
+        self.assertIn("DELETE FROM reminder_items WHERE reminder_id IN", source)
+        self.assertIn("JOIN user_reminder_preferences pref ON pref.user_id=r.user_id AND pref.enabled=1", source)
+
