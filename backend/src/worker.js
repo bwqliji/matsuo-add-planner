@@ -191,6 +191,47 @@ function rotationDayIndex(date) {
   return ((offset % ROTATION_TEMPLATE.length) + ROTATION_TEMPLATE.length) % ROTATION_TEMPLATE.length;
 }
 
+async function buildWorkdayReport(env, workDate) {
+  const rows = await env.DB.prepare(
+    "SELECT s.status,p.id AS projectId,p.name AS project,s.placement,COUNT(*) AS total FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.scheduled_date=? GROUP BY s.status,p.id,p.name,s.placement ORDER BY p.name,s.placement,s.status"
+  ).bind(workDate).all();
+  const report = { workDate, timezone: "Europe/Moscow", totals: { tasks: 0, planned: 0, assigned: 0, transferred: 0, published: 0, cancelled: 0 }, projects: {}, placements: { story: 0, feed: 0 } };
+  for (const row of rows.results || []) {
+    const count = Number(row.total || 0);
+    report.totals.tasks += count;
+    if (Object.prototype.hasOwnProperty.call(report.totals, row.status)) report.totals[row.status] += count;
+    report.placements[row.placement] = (report.placements[row.placement] || 0) + count;
+    if (!report.projects[row.projectId]) report.projects[row.projectId] = { name: row.project, tasks: 0, published: 0, cancelled: 0 };
+    report.projects[row.projectId].tasks += count;
+    if (row.status === "published") report.projects[row.projectId].published += count;
+    if (row.status === "cancelled") report.projects[row.projectId].cancelled += count;
+  }
+  return report;
+}
+async function closeWorkdayAutomatically(env, referenceTime = Date.now()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date(referenceTime));
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  if (values.hour !== "06" || Number(values.minute) > 4) return { closed: false, reason: "outside-close-window" };
+  const today = values.year + "-" + values.month + "-" + values.day;
+  const previousDate = new Date(Date.parse(today + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+  const existing = await env.DB.prepare("SELECT status FROM workday_closures WHERE work_date=?").bind(previousDate).first();
+  if (existing) return { closed: false, reason: "already-recorded" };
+  const report = await buildWorkdayReport(env, previousDate);
+  const reportJson = JSON.stringify(report);
+  const closure = await env.DB.batch([
+    env.DB.prepare("INSERT INTO workday_closures(work_date,status,closed_by,report_json) VALUES(?,'closed',NULL,?) ON CONFLICT(work_date) DO NOTHING")
+      .bind(previousDate, reportJson),
+    env.DB.prepare("INSERT INTO workday_closure_events(id,work_date,event_type,actor_user_id,report_json) SELECT ?,?,'closed',NULL,? WHERE changes()=1")
+      .bind(id(), previousDate, reportJson),
+    env.DB.prepare("INSERT INTO daily_reports(id,work_date,report_json,created_by) SELECT ?,?,?,NULL WHERE changes()=1")
+      .bind(id(), previousDate, reportJson)
+  ]);
+  return { closed: !!closure[0]?.meta?.changes, workDate: previousDate };
+}
+
 async function cleanupExpiredUploads(env) {
   const expired = await env.DB.prepare(
     "SELECT id,r2_key FROM file_uploads WHERE status='pending' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY expires_at LIMIT 100"
@@ -1164,9 +1205,10 @@ export default {
       const jobs = await Promise.allSettled([
         env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
         generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
-        cleanupExpiredUploads(env)
+        cleanupExpiredUploads(env),
+        closeWorkdayAutomatically(env, controller.scheduledTime || Date.now())
       ]);
-      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup"];
+      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close"];
       const failures = jobs.flatMap((job, index) => job.status === "rejected"
         ? [{ job: names[index], error: String(job.reason).slice(0, 300) }]
         : []);
