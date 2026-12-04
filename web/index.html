@@ -227,7 +227,7 @@ function renderCalendar(){
  }
  $('#days').innerHTML=out;
  document.querySelectorAll('.day').forEach(el=>{
-  const activate=async()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);renderCalendar();renderDetail();if(authUser)try{await loadServerMaterials(k)}catch(error){toast(error.message)}};
+  const activate=async()=>{const k=el.dataset.date,now=Date.now();if(completed[k]){if(lastTap.date===k&&now-lastTap.time<650){pendingUndo=k;$('#confirmModal').classList.add('open')}else toast('День завершён. Для отмены отметки нажмите дважды.');lastTap={date:k,time:now};return}selected=parseDate(k);const changedMonth=selected.getMonth()!==view.getMonth()||selected.getFullYear()!==view.getFullYear();if(changedMonth)view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();if(authUser)try{if(changedMonth)await loadServerCalendar();await loadServerMaterials(k)}catch(error){toast(error.message)}};
   el.addEventListener('click',activate);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}});
  });
 }
