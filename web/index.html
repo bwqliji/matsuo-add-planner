@@ -142,6 +142,19 @@
    <p class="reminder-state">«Готово» закрывает напоминание, но не подтверждает публикацию. Время повтора также будет указано по Москве.</p>
   </div>
  </div>
+ <div class="reminder-center" id="telegramSettings">
+  <div class="reminder-center-head"><strong>Telegram · личные уведомления</strong><span class="reminder-state" id="telegramLinkState">Требуется вход</span></div>
+  <div class="reminder-actions">
+   <button id="createTelegramCode" type="button">Получить код привязки</button>
+   <button id="unlinkTelegram" type="button" hidden>Отвязать Telegram</button>
+   <button id="registerTelegramWebhook" type="button" hidden>Зарегистрировать webhook бота</button>
+  </div>
+  <div id="telegramCodeBox" hidden style="margin-top:10px">
+   <label class="reminder-state" for="telegramLinkCode">Одноразовый код · действует 10 минут</label>
+   <input id="telegramLinkCode" type="text" readonly style="width:100%;margin:6px 0;background:#100c10;border:1px solid #563542;color:var(--text);padding:10px">
+   <p class="reminder-state">Откройте <a href="https://t.me/MatsuoAddPlannerBot" target="_blank" rel="noopener"> @MatsuoAddPlannerBot</a> в личном чате и отправьте: <strong>/link КОД</strong>. Не пересылайте код другим людям.</p>
+  </div>
+ </div>
  <div class="reminder-center">
   <div class="reminder-center-head"><strong>Центр напоминаний</strong><div><span class="reminder-state" id="reminderCenterState">Требуется вход</span> <button id="refreshReminders" type="button">Обновить</button></div></div>
   <div class="reminder-list" id="reminderList"><div class="reminder-empty">После входа здесь появятся напоминания по вашим рекламным задачам.</div></div>
