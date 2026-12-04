@@ -974,7 +974,23 @@ async function handle(request, env) {
     return response({ ok: true, user: { id: userId, username: body.username.trim(), displayName: body.displayName.trim(), roles: [roleId], isActive: true } }, 201, headers);
   }
 
+  if (path === "/api/v1/permissions" && method === "GET") {
+    const auth = await requirePermission(request, env, "roles.manage", headers);
+    if (auth.response) return auth.response;
+    const permissions = await env.DB.prepare("SELECT id,description FROM permissions ORDER BY id").all();
+    return response({ ok: true, permissions: permissions.results || [] }, 200, headers);
+  }
+
   const userPermissionsMatch = path.match(/^\/api\/v1\/users\/([^/]+)\/permissions$/);
+  if (userPermissionsMatch && method === "GET") {
+    const auth = await requirePermission(request, env, "roles.manage", headers);
+    if (auth.response) return auth.response;
+    const userId = decodeURIComponent(userPermissionsMatch[1]);
+    const user = await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first();
+    if (!user) return error("NOT_FOUND", "Участник не найден", 404, headers);
+    const rows = await env.DB.prepare("SELECT permission_id AS id,allowed FROM user_permissions WHERE user_id=? ORDER BY permission_id").bind(userId).all();
+    return response({ ok: true, userId, permissions: rows.results || [] }, 200, headers);
+  }
   if (userPermissionsMatch && method === "PATCH") {
     const auth = await requirePermission(request, env, "roles.manage", headers);
     if (auth.response) return auth.response;
@@ -1056,6 +1072,7 @@ async function handle(request, env) {
         .bind(password.hash, password.salt, PASSWORD_ITERATIONS, userId));
       statements.push(env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(userId));
     }
+    if (body.isActive === false) statements.push(env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(userId));
     statements.push(env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'user.updated','user',?,?)")
       .bind(id(), auth.user.id, userId, JSON.stringify({ displayName, isActive: body.isActive, passwordReset: body.password !== undefined })));
     await env.DB.batch(statements);
