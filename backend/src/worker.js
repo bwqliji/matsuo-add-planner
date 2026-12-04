@@ -424,7 +424,7 @@ async function handle(request, env) {
       return error("VALIDATION_ERROR", "Причина не должна превышать 500 символов", 400, headers);
     }
     const itemId = decodeURIComponent(scheduleMatch[1]);
-    const current = await env.DB.prepare("SELECT id,project_id,scheduled_date,placement,material_type,assignee_id,original_assignee_id,assignment_locked,version FROM schedule_items WHERE id=?")
+    const current = await env.DB.prepare("SELECT id,project_id,scheduled_date,placement,material_type,assignee_id,original_assignee_id,assignment_locked,status,version FROM schedule_items WHERE id=?")
       .bind(itemId).first();
     if (!current) return error("NOT_FOUND", "Запись календаря не найдена", 404, headers);
     if (current.version !== body.expectedVersion) {
