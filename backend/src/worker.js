@@ -106,6 +106,33 @@ function requireCsrf(request, user, headers) {
   const supplied = request.headers.get("X-CSRF-Token") || "";
   return equalConstantTime(supplied, user.csrfToken) ? null : error("CSRF_FAILED", "Обновите страницу и повторите действие", 403, headers);
 }
+async function hmacBucket(secret, value) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return bytesToBase64(signature);
+}
+async function loginRateLimitKeys(request, username, env) {
+  if (!env.RATE_LIMIT_SECRET || env.RATE_LIMIT_SECRET.length < 32) return null;
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const normalized = username.trim().toLowerCase();
+  const [ipKey, identityKey] = await Promise.all([
+    hmacBucket(env.RATE_LIMIT_SECRET, "ip:" + ip),
+    hmacBucket(env.RATE_LIMIT_SECRET, "login:" + ip + ":" + normalized)
+  ]);
+  return [ipKey, identityKey];
+}
+const RATE_LIMIT_UPSERT = "INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at) VALUES(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),1,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(bucket_key) DO UPDATE SET attempts=CASE WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN 1 ELSE login_rate_limits.attempts+1 END, window_started_at=CASE WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE login_rate_limits.window_started_at END, blocked_until=CASE WHEN login_rate_limits.blocked_until > strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN login_rate_limits.blocked_until WHEN login_rate_limits.window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes') THEN NULL WHEN login_rate_limits.attempts >= 5 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+15 minutes') ELSE NULL END, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+async function checkLoginRateLimit(db, keys) {
+  await db.batch(keys.map(key => db.prepare(RATE_LIMIT_UPSERT).bind(key)));
+  const placeholders = keys.map(() => "?").join(",");
+  const row = await db.prepare("SELECT MAX(blocked_until) AS blocked_until FROM login_rate_limits WHERE bucket_key IN (" + placeholders + ") AND blocked_until > strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+    .bind(...keys).first();
+  return row && row.blocked_until ? row.blocked_until : null;
+}
+async function clearLoginRateLimit(db, keys) {
+  const placeholders = keys.map(() => "?").join(",");
+  await db.prepare("DELETE FROM login_rate_limits WHERE bucket_key IN (" + placeholders + ")").bind(...keys).run();
+}
 async function handle(request, env) {
   if (!env.DB) return error("CONFIG_ERROR", "Не настроена база D1 с именем DB", 500);
   const url = new URL(request.url);
@@ -148,6 +175,13 @@ async function handle(request, env) {
     if (!body || typeof body.username !== "string" || typeof body.password !== "string" || body.username.length > 64 || body.password.length > 200) {
       return error("VALIDATION_ERROR", "Введите логин и пароль", 400, headers);
     }
+    const bucketKeys = await loginRateLimitKeys(request, body.username, env);
+    if (!bucketKeys) return error("RATE_LIMIT_NOT_CONFIGURED", "Защита входа не настроена", 503, headers);
+    const blockedUntil = await checkLoginRateLimit(env.DB, bucketKeys);
+    if (blockedUntil) {
+      const retrySeconds = Math.max(1, Math.ceil((Date.parse(blockedUntil) - Date.now()) / 1000));
+      return error("TOO_MANY_ATTEMPTS", "Слишком много попыток. Попробуйте позже.", 429, { ...headers, "retry-after": String(retrySeconds) });
+    }
     const row = await env.DB.prepare("SELECT id,password_hash,password_salt,password_iterations,is_active FROM users WHERE username=? COLLATE NOCASE")
       .bind(body.username.trim()).first();
     if (!row || !row.is_active) return error("INVALID_CREDENTIALS", "Неверный логин или пароль", 401, headers);
@@ -158,6 +192,7 @@ async function handle(request, env) {
     await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)")
       .bind(id(), row.id, await digest(token), expires).run();
     await audit(env.DB, row.id, "auth.login", "user", row.id);
+    await clearLoginRateLimit(env.DB, bucketKeys);
     return response({ ok: true, csrfToken: await digest("matsuo-csrf:" + token), expiresAt: expires }, 200, {
       ...headers, "set-cookie": SESSION_COOKIE + "=" + encodeURIComponent(token) + cookieSettings(env) + "; Expires=" + new Date(expires).toUTCString()
     });
@@ -208,7 +243,10 @@ export default {
     catch (cause) { return error("INTERNAL_ERROR", "Внутренняя ошибка сервера", 500, cors(request, env)); }
   },
   async scheduled(controller, env, ctx) {
-    if (env.DB) ctx.waitUntil(env.DB.prepare("INSERT INTO backup_log(id,backup_type,status,details_json) VALUES(?, 'cron-heartbeat','ok',?)")
-      .bind(id(), JSON.stringify({ cron: controller.cron, scheduledTime: controller.scheduledTime })).run());
+    if (env.DB) ctx.waitUntil(Promise.all([
+      env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
+      env.DB.prepare("INSERT INTO backup_log(id,backup_type,status,details_json) VALUES(?, 'cron-heartbeat','ok',?)")
+        .bind(id(), JSON.stringify({ cron: controller.cron, scheduledTime: controller.scheduledTime })).run()
+    ]));
   }
 };
