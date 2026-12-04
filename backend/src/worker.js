@@ -892,6 +892,10 @@ async function handle(request, env) {
     if (body.status === "assigned" && !current.assignee_id) {
       return error("ASSIGNEE_REQUIRED", "Сначала назначьте ответственного", 409, headers);
     }
+    if (body.status === "assigned" && current.status === "transferred" &&
+        current.assignee_id !== auth.user.id && !can(auth.user, "calendar.manage")) {
+      return error("NOT_ASSIGNEE", "Принять переданную задачу может только назначенный ответственный", 403, headers);
+    }
     if (body.status === "published" && current.manually_confirmed) {
       return error("ALREADY_PUBLISHED", "Публикация уже подтверждена", 409, headers);
     }
@@ -925,8 +929,11 @@ async function handle(request, env) {
   }
 
   if (path === "/api/v1/users/assignees" && method === "GET") {
-    const auth = await requirePermission(request, env, "calendar.manage", headers);
+    const auth = await requireUser(request, env, headers);
     if (auth.response) return auth.response;
+    if (!can(auth.user, "calendar.manage") && !can(auth.user, "tasks.transfer")) {
+      return error("FORBIDDEN", "Недостаточно прав", 403, headers);
+    }
     const users = await env.DB.prepare(
       "SELECT id,display_name AS displayName FROM users WHERE is_active=1 ORDER BY display_name COLLATE NOCASE"
     ).all();
