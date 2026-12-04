@@ -205,7 +205,7 @@ async function sendTelegramMessage(env, chatId, message) {
 async function deliverTelegramReminders(env) {
   if (!env.TELEGRAM_BOT_TOKEN) return { sent: 0, skipped: "bot-token-not-configured" };
   const due = await env.DB.prepare(
-    "SELECT r.id,r.user_id,r.schedule_item_id,t.telegram_id,u.display_name AS userName FROM reminders r JOIN telegram_accounts t ON t.user_id=r.user_id JOIN users u ON u.id=r.user_id AND u.is_active=1 JOIN user_reminder_preferences pref ON pref.user_id=r.user_id AND pref.enabled=1 WHERE r.status IN ('pending','snoozed') AND (r.sent_at IS NULL OR (r.sent_at LIKE 'sending|%' AND substr(r.sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 50"
+    "SELECT r.id,r.user_id,r.schedule_item_id,r.scheduled_at,t.telegram_id,u.display_name AS userName FROM reminders r JOIN telegram_accounts t ON t.user_id=r.user_id JOIN users u ON u.id=r.user_id AND u.is_active=1 JOIN user_reminder_preferences pref ON pref.user_id=r.user_id AND pref.enabled=1 WHERE r.status IN ('pending','snoozed') AND (r.sent_at IS NULL OR (r.sent_at LIKE 'sending|%' AND substr(r.sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY r.scheduled_at LIMIT 50"
   ).all();
   let sent = 0, failed = 0;
   for (const reminder of due.results || []) {
@@ -229,7 +229,8 @@ async function deliverTelegramReminders(env) {
       const lines = rows.results.map(item =>
         "• " + item.project + " — " + (item.placement === "story" ? "Stories" : "Feed") + " — " + item.materialType
       );
-      const message = "Напоминание о рекламе · " + (rows.results[0].date || "сегодня") + " (МСК)\n\n" +
+      const reminderTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(reminder.scheduled_at));
+      const message = "Напоминание о рекламе · " + (rows.results[0].date || "сегодня") + " · " + reminderTime + " МСК\n\n" +
         "Ответственный: " + reminder.userName + "\n" + lines.join("\n") +
         "\n\nОткройте MATSUO ADD PLANNER и вручную отметьте публикацию.";
       await sendTelegramMessage(env, reminder.telegram_id, message.slice(0, 3900));
