@@ -50,7 +50,7 @@ function cors(request, env) {
     "access-control-allow-origin": env.APP_ORIGIN,
     "access-control-allow-credentials": "true",
     "access-control-allow-headers": "Content-Type, X-CSRF-Token, X-Setup-Secret",
-    "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "access-control-max-age": "86400",
     "vary": "Origin"
   };
