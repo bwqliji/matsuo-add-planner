@@ -339,6 +339,58 @@ async function handle(request, env) {
     }
     return response({ ok: true, item: { id: itemId, ...newValues } }, 200, headers);
   }
+  const transferMatch = path.match(/^\/api\/v1\/schedule-items\/([^/]+)\/transfer$/);
+  if (transferMatch && method === "POST") {
+    const auth = await requirePermission(request, env, "tasks.transfer", headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request);
+    if (!body || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 1 ||
+        typeof body.toUserId !== "string" || !body.toUserId.trim() ||
+        typeof body.reason !== "string" || !body.reason.trim() || body.reason.trim().length > 500) {
+      return error("VALIDATION_ERROR", "Укажите получателя, причину передачи и ожидаемую версию записи", 400, headers);
+    }
+    const itemId = decodeURIComponent(transferMatch[1]);
+    const current = await env.DB.prepare("SELECT id,assignee_id,original_assignee_id,status,version FROM schedule_items WHERE id=?")
+      .bind(itemId).first();
+    if (!current) return error("NOT_FOUND", "Задача не найдена", 404, headers);
+    if (current.version !== body.expectedVersion) {
+      return error("VERSION_CONFLICT", "Задача уже изменена другим пользователем. Обновите календарь.", 409, headers);
+    }
+    if (["published", "cancelled"].includes(current.status)) {
+      return error("INVALID_STATUS", "Опубликованную или отменённую задачу нельзя передать", 409, headers);
+    }
+    if (current.assignee_id === body.toUserId) {
+      return error("SAME_ASSIGNEE", "Задача уже назначена этому участнику", 400, headers);
+    }
+    const recipient = await env.DB.prepare("SELECT id FROM users WHERE id=? AND is_active=1").bind(body.toUserId).first();
+    if (!recipient) return error("INVALID_ASSIGNEE", "Получатель не найден или отключён", 400, headers);
+    const oldValues = {
+      assigneeId: current.assignee_id, status: current.status, version: current.version,
+      originalAssigneeId: current.original_assignee_id
+    };
+    const newValues = {
+      assigneeId: recipient.id, status: "transferred", version: current.version + 1,
+      originalAssigneeId: current.original_assignee_id || current.assignee_id, assignmentLocked: true
+    };
+    const transferUpdate = "UPDATE schedule_items SET original_assignee_id=COALESCE(original_assignee_id,assignee_id),assignee_id=?,status='transferred',assignment_locked=1,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND version=?";
+    const transferInsert = "INSERT INTO transfers(id,schedule_item_id,from_user_id,to_user_id,transferred_by,reason) SELECT ?,?,?,?,?,? WHERE changes()=1";
+    const statusInsert = "INSERT INTO task_status_history(id,schedule_item_id,old_status,new_status,changed_by,note) SELECT ?,?,?,'transferred',?,? WHERE changes()=1";
+    const historyInsert = "INSERT INTO schedule_item_history(id,schedule_item_id,actor_user_id,change_type,old_values_json,new_values_json,reason) SELECT ?,?,?, 'transfer',?,?,? WHERE changes()=1";
+    const auditInsert = "INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'task.transfer','schedule_item',?,? WHERE changes()=1";
+    const batch = await env.DB.batch([
+      env.DB.prepare(transferUpdate).bind(recipient.id, itemId, body.expectedVersion),
+      env.DB.prepare(transferInsert).bind(id(), itemId, current.assignee_id, recipient.id, auth.user.id, body.reason.trim()),
+      env.DB.prepare(statusInsert).bind(id(), itemId, current.status, auth.user.id, body.reason.trim()),
+      env.DB.prepare(historyInsert).bind(id(), itemId, auth.user.id, JSON.stringify(oldValues), JSON.stringify(newValues), body.reason.trim()),
+      env.DB.prepare(auditInsert).bind(id(), auth.user.id, itemId, JSON.stringify({ oldValues, newValues, reason: body.reason.trim() }))
+    ]);
+    if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) {
+      return error("VERSION_CONFLICT", "Задача уже изменена другим пользователем. Обновите календарь.", 409, headers);
+    }
+    return response({ ok: true, item: { id: itemId, ...newValues } }, 200, headers);
+  }
   if (path === "/api/v1/calendar" && method === "GET") {
     const auth = await requirePermission(request, env, "calendar.view", headers);
     if (auth.response) return auth.response;
