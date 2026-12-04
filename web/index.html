@@ -388,8 +388,11 @@ $('#materialForm').addEventListener('submit',async e=>{
    const payload={date,projectId:({'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'})[$('#project').value],placement:place,materialType:kind,adText:place==='feed'?copy:'',fileId};
    if(old?.remote)await apiRequest('/materials/'+encodeURIComponent(old.id),{method:'PATCH',body:JSON.stringify(payload)});
    else await apiRequest('/materials',{method:'POST',body:JSON.stringify(payload)});
-   materials=materials.filter(item=>item.id!==editing||item.remote);
-   selected=parseDate(date);await loadServerMaterials(date);await persist();closeModal();renderCalendar();renderDetail();toast('Материал сохранён на сервере');
+   const previousDate=old?.date;
+   materials=materials.filter(item=>item.id!==editing);
+   selected=parseDate(date);await loadServerMaterials(date);
+   if(previousDate&&previousDate!==date)await loadServerMaterials(previousDate);
+   await loadServerCalendar();await persist();closeModal();renderCalendar();renderDetail();toast('Материал сохранён на сервере');
   }catch(error){toast(error.message)}
   return;
  }
