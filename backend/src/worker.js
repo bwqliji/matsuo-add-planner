@@ -63,7 +63,8 @@ async function matchesFileSignature(stream, contentType) {
     while (bytes.length < 16) {
       const part = await reader.read();
       if (part.done) break;
-      for (const byte of part.value) bytes.push(byte);
+      const needed = 16 - bytes.length;
+      for (let index = 0; index < Math.min(needed, part.value.length); index++) bytes.push(part.value[index]);
     }
   } finally {
     await reader.cancel().catch(() => {});
