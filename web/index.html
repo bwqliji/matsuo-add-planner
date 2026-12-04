@@ -34,6 +34,27 @@
 .reminder-preview strong{display:block;font:600 18px 'Cormorant Garamond',serif;color:var(--pink);margin-bottom:6px}
 .reminder-preview p{font-size:10px;line-height:1.6;color:var(--muted);margin:0}
 .reminder-state{font-size:9px;color:var(--gold);margin-top:10px;line-height:1.5}
+.reminder-auth{padding:13px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.reminder-auth form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.reminder-auth input{background:#100c10;border:1px solid #563542;color:var(--text);padding:10px 11px;border-radius:2px;min-width:0;width:150px}
+.reminder-auth .primary,.reminder-auth button{min-height:38px}
+.reminder-auth-state{font-size:10px;color:var(--muted)}
+.reminder-center{padding:14px 18px 18px;border-top:1px solid var(--line)}
+.reminder-center-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+.reminder-center-head strong{font:600 19px 'Cormorant Garamond',serif;color:var(--pink)}
+.reminder-list{display:grid;gap:10px}
+.reminder-card{border:1px solid #49303a;background:#171017;padding:13px}
+.reminder-card-top{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:9px}
+.reminder-card-top strong{font:600 17px 'Cormorant Garamond',serif}
+.reminder-card-top span{font-size:9px;color:var(--gold)}
+.reminder-items{display:grid;gap:6px;margin:0 0 12px;padding:0;list-style:none}
+.reminder-items li{font-size:10px;color:#d7c6cd;line-height:1.5;padding-left:10px;border-left:2px solid var(--wine)}
+.reminder-actions{display:flex;gap:7px;flex-wrap:wrap}
+.reminder-actions button{background:#281923;color:#e8dbe0;border:1px solid #563542;padding:8px 10px;font-size:9px}
+.reminder-actions button.done{background:#39202c;border-color:var(--pink);color:#f4dce5}
+.reminder-empty{padding:14px;border:1px dashed #49303a;color:var(--muted);font-size:10px;line-height:1.6}
+.reminder-error{color:#d99aaa}
+@media(max-width:760px){.reminder-auth{align-items:stretch;flex-direction:column}.reminder-auth form{display:grid;grid-template-columns:1fr}.reminder-auth input{width:100%;min-height:42px}.reminder-auth button{width:100%}.reminder-center{padding:12px}.reminder-actions button{flex:1;min-height:38px}}
 @media(max-width:760px){.reminder-head{padding:13px;align-items:flex-start;flex-direction:column}.reminder-content{grid-template-columns:1fr;padding:12px;gap:12px}.reminder-preview{border-left:0;border-top:1px solid var(--line);padding:13px 0 0}.reminder-setting input[type=time]{max-width:none;min-height:42px}.reminder-save{width:100%;min-height:42px}}
 .modalback{position:fixed;inset:0;background:#080508e8;display:none;align-items:center;justify-content:center;padding:14px;z-index:10;backdrop-filter:blur(7px)}.modalback.open{display:flex}.modal{width:min(590px,100%);max-height:92dvh;overflow:auto;background:#1a1117;border:1px solid #754052;box-shadow:0 25px 80px #000b}.modalhead{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.modalhead h2{font:600 24px 'Cormorant Garamond',serif;margin:0}.close{background:none;border:0;color:#d6b3bf;font-size:25px;padding:0 4px}.form{padding:17px;display:grid;grid-template-columns:1fr 1fr;gap:12px}.field{display:flex;flex-direction:column;gap:6px;min-width:0}.field.full{grid-column:1/-1}.field label{font-size:9px;color:#c39aa8;letter-spacing:1px;text-transform:uppercase}.field input,.field select,.field textarea{width:100%;background:#100b0f;border:1px solid #49303a;color:#f5e9ed;padding:11px 12px;outline:none;border-radius:2px;font-size:12px;min-height:42px}.field textarea{min-height:94px;resize:vertical}.field input:focus,.field select:focus,.field textarea:focus{border-color:#a34a62}.filehint{font-size:9px;color:#927b85;line-height:1.4}.modalfoot{padding:0 17px 17px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.danger{color:#d48b9b;border-color:#754052}.confirmtext{padding:20px;color:#d8c6ce;font-size:12px;line-height:1.7}.toast{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translate(-50%,20px);background:#321b26;border:1px solid #94506a;color:#f4e9ec;padding:11px 15px;font-size:10px;opacity:0;transition:.2s;z-index:30;pointer-events:none;max-width:90vw;text-align:center}.toast.show{opacity:1;transform:translate(-50%,0)}.footer{display:flex;justify-content:space-between;gap:12px;margin-top:14px;color:#725d66;font-size:8px;letter-spacing:1.2px;text-transform:uppercase}.mobile-tip{display:none}
 @media(max-width:760px){.shell{padding:13px 9px calc(26px + env(safe-area-inset-bottom))}.topline{padding-bottom:13px}.topmeta{display:none}.brandname{font-size:18px;letter-spacing:1.7px}.brand small{font-size:8px;letter-spacing:1.4px}.crest{width:38px;height:38px}.heading{margin:20px 0 14px;align-items:stretch;flex-direction:column;gap:12px}.heading h1{font-size:36px;line-height:1}.heading .primary{width:100%;min-height:44px}.toolbar{align-items:flex-start;flex-direction:column;padding:9px}.toolbar-right{width:100%;justify-content:space-between}.monthnav{width:100%;justify-content:space-between}.monthtitle{flex:1;min-width:0}.legend{gap:12px}.day{min-height:84px;padding:6px 3px}.weekdays div{font-size:8px;letter-spacing:.3px;padding:9px 1px}.num{font-size:15px}.dayplan{margin-top:6px;gap:3px}.planline{font-size:7px;padding:3px 2px}.planline .tag{font-size:6px}.dayhint{font-size:7px}.day.completed:after{font-size:42px;inset:16px 0 0}.detailhead{padding:13px;align-items:stretch;flex-direction:column}.detaildate{font-size:23px}.dayactions{display:grid;grid-template-columns:1fr 1fr}.dayactions button{min-height:40px;padding:8px 5px}.sections{grid-template-columns:1fr}.material-section{padding:14px}.material-section+.material-section{border-left:0;border-top:1px solid var(--line)}.slot{padding:9px}.slot-buttons .mini{padding:8px 7px}.mobile-tip{display:block;font-size:9px;color:var(--muted);margin:8px 2px}.form{grid-template-columns:1fr;padding:14px}.field.full{grid-column:auto}.modalback{padding:0;align-items:flex-end}.modal{width:100%;max-height:94dvh;border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}.modalhead{position:sticky;top:0;background:#1a1117;z-index:1}.modalfoot{display:grid;grid-template-columns:1fr 1fr}.modalfoot .primary{grid-column:1/-1;min-height:44px}.modalfoot .danger{grid-column:1/-1}.footer{font-size:7px;flex-direction:column}.material-card{grid-template-columns:48px minmax(0,1fr) auto;gap:7px}.thumb{width:48px;height:48px}.mcontrols .mini{padding:7px 5px;font-size:7px}}
@@ -69,7 +90,16 @@
 </section>
 <section class="reminder-panel" id="reminderPanel">
  <div class="reminder-head"><div><div class="eyebrow">PERSONAL SETTINGS / 通知</div><h2>Напоминания</h2></div><small>ЧАСОВОЙ ПОЯС · EUROPE/MOSCOW</small></div>
- <div class="reminder-content">
+ <div class="reminder-auth">
+ <div class="reminder-auth-state" id="accountState">Войдите, чтобы синхронизировать настройки и получать личные напоминания.</div>
+ <form id="loginForm">
+  <input id="loginUsername" name="username" autocomplete="username" placeholder="Логин" required maxlength="64">
+  <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Пароль" required maxlength="200">
+  <button class="primary" type="submit">Войти</button>
+ </form>
+ <button id="logoutButton" type="button" hidden>Выйти</button>
+</div>
+<div class="reminder-content">
   <div class="reminder-setting">
    <label for="reminderTime">Время напоминания (МСК)</label>
    <input id="reminderTime" type="time" value="09:00">
@@ -82,6 +112,10 @@
    <p>Напоминание приходит в день размещения рекламы. Все задачи на одну дату от одного ответственного объединяются в одно сообщение.</p>
    <p class="reminder-state">«Готово» закрывает напоминание, но не подтверждает публикацию. Время повтора также будет указано по Москве.</p>
   </div>
+ </div>
+ <div class="reminder-center">
+  <div class="reminder-center-head"><strong>Центр напоминаний</strong><span class="reminder-state" id="reminderCenterState">Требуется вход</span></div>
+  <div class="reminder-list" id="reminderList"><div class="reminder-empty">После входа здесь появятся напоминания по вашим рекламным задачам.</div></div>
  </div>
 </section>
 <div class="footer"><span>MATSUO ADD PLANNER</span><span>Japanese-inspired campaign workspace</span></div>
@@ -145,7 +179,7 @@ const schedule=[
 ];
 // Цикл начинается 1 декабря 2026 года и продолжается без сброса на границе месяцев.
 const anchor=new Date(2026,11,1);
-let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'09:00',enabled:true};
+let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true};
 const keyDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parseDate=s=>new Date(s+'T12:00:00');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -156,7 +190,7 @@ function typeLabel(kind){return ({banner:'Баннер',video:'Видео',adban
 function kindOptions(placement){return placement==='story'?[['banner','Баннер'],['video','Видео']]:[['adbanner','Рекламный баннер'],['photo','Свободное фото']]}
 function openDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){resolve(null);return}const req=indexedDB.open('MatsuoAddPlanner',1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
 async function persist(){const state={materials:materials.map(({fileUrl,...m})=>m),completed,overrides,reminderSettings};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
-async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{};reminderSettings=state.reminderSettings||{time:'09:00',enabled:true}}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
+async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{};reminderSettings=state.reminderSettings||{time:'18:00',enabled:true}}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
 function renderCalendar(){
  $('#monthTitle').textContent=monthNames[view.getMonth()]+' '+view.getFullYear();
  const first=new Date(view.getFullYear(),view.getMonth(),1),start=(first.getDay()+6)%7,count=new Date(view.getFullYear(),view.getMonth()+1,0).getDate(),total=Math.ceil((start+count)/7)*7;let out='';
@@ -250,23 +284,95 @@ document.addEventListener('click',async e=>{
  if(action==='edit'){openModal(m);return}
  if(action==='download'){if(!m.fileBlob){toast('Файл не найден');return}const url=URL.createObjectURL(m.fileBlob),a=document.createElement('a');a.href=url;a.download=m.fileName||'matsuo-file';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return}
 });
+let authUser=null,csrfToken='',apiReady=false;
+const API_BASE='/api/v1';
+async function apiRequest(path,options={}){
+ const response=await fetch(API_BASE+path,{...options,credentials:'same-origin',headers:{'Content-Type':'application/json',...(csrfToken?{'X-CSRF-Token':csrfToken}:{}),...(options.headers||{})}});
+ let data={};try{data=await response.json()}catch(e){}
+ if(!response.ok){const message=data?.error?.message||'Ошибка соединения с сервером';throw new Error(message)}
+ return data;
+}
+function safeText(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 function renderReminderSettings(){
- $('#reminderTime').value=reminderSettings.time||'09:00';
+ $('#reminderTime').value=reminderSettings.time||'18:00';
  $('#reminderEnabled').checked=reminderSettings.enabled!==false;
  $('#reminderTime').disabled=reminderSettings.enabled===false;
- $('#reminderPreviewTime').textContent=(reminderSettings.time||'09:00')+' МСК';
- $('#reminderSaveState').textContent='Локально сохранено · '+(reminderSettings.enabled===false?'напоминания выключены':'ожидает подключения аккаунта');
+ $('#reminderPreviewTime').textContent=(reminderSettings.time||'18:00')+' МСК';
+ $('#reminderSaveState').textContent=authUser?'Синхронизация с аккаунтом · Europe/Moscow':'Локально на устройстве · войдите для синхронизации';
+ $('#accountState').textContent=authUser?'Вы вошли: '+authUser.displayName+' · настройки привязаны к аккаунту':'Войдите, чтобы синхронизировать настройки и получать личные напоминания.';
+ $('#loginForm').hidden=!!authUser;
+ $('#logoutButton').hidden=!authUser;
 }
+function renderReminderCenter(reminders=[]){
+ const list=$('#reminderList');
+ if(!authUser){$('#reminderCenterState').textContent='Требуется вход';list.innerHTML='<div class="reminder-empty">Войдите в аккаунт, чтобы увидеть личные напоминания.</div>';return}
+ $('#reminderCenterState').textContent=reminders.length?reminders.length+' активных':'На данный момент пусто';
+ if(!reminders.length){list.innerHTML='<div class="reminder-empty">Сейчас нет наступивших напоминаний. Они появятся здесь в выбранное время размещения — по Москве.</div>';return}
+ list.innerHTML=reminders.map(reminder=>{
+  const items=(reminder.items||[]).map(item=>'<li>'+safeText(item.date)+' · '+safeText(item.project)+' · '+safeText(item.placement==='story'?'Stories':'Feed')+' · '+safeText(item.materialType)+'</li>').join('');
+  return '<article class="reminder-card"><div class="reminder-card-top"><strong>Реклама на '+safeText(reminder.bundleDate||reminder.items?.[0]?.date||'сегодня')+'</strong><span>'+safeText(new Date(reminder.scheduledAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}))+' МСК</span></div><ul class="reminder-items">'+(items||'<li>Нет актуальных задач</li>')+'</ul><div class="reminder-actions"><button class="done" data-reminder-action="dismiss" data-reminder-id="'+safeText(reminder.id)+'">Готово</button><button data-reminder-action="snooze" data-minutes="5" data-reminder-id="'+safeText(reminder.id)+'">+5 мин</button><button data-reminder-action="snooze" data-minutes="15" data-reminder-id="'+safeText(reminder.id)+'">+15 мин</button><button data-reminder-action="snooze" data-minutes="30" data-reminder-id="'+safeText(reminder.id)+'">+30 мин</button><button data-reminder-action="snooze" data-minutes="60" data-reminder-id="'+safeText(reminder.id)+'">+1 час</button></div></article>'
+ }).join('');
+}
+async function loadReminderData(){
+ const settings=await apiRequest('/reminder-settings/me');
+ reminderSettings={time:settings.settings.reminderTime||'18:00',enabled:settings.settings.enabled!==0,timezone:'Europe/Moscow'};
+ renderReminderSettings();
+ const result=await apiRequest('/reminders');
+ renderReminderCenter(result.reminders||[]);
+}
+async function connectAccount(){
+ try{
+  const me=await apiRequest('/auth/me');
+  authUser=me.user;csrfToken=me.csrfToken||'';apiReady=true;
+  renderReminderSettings();
+  await loadReminderData();
+ }catch(error){
+  authUser=null;csrfToken='';apiReady=false;
+  renderReminderSettings();renderReminderCenter([]);
+  $('#reminderSaveState').textContent=error.message.includes('Unauthorized')?'Войдите для синхронизации настроек.':'Сервер пока недоступен или аккаунт не авторизован.';
+ }
+}
+$('#loginForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=$('#loginForm button[type=submit]');button.disabled=true;button.textContent='Входим…';
+ try{
+  await apiRequest('/auth/login',{method:'POST',body:JSON.stringify({username:$('#loginUsername').value.trim(),password:$('#loginPassword').value})});
+  $('#loginPassword').value='';
+  await connectAccount();
+  if(!authUser)throw new Error('Не удалось получить данные аккаунта');
+  toast('Вход выполнен');
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false;button.textContent='Войти'}
+});
+$('#logoutButton').addEventListener('click',async()=>{
+ try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
+ catch(error){toast(error.message)}
+});
 $('#reminderEnabled').addEventListener('change',()=>{$('#reminderTime').disabled=!$('#reminderEnabled').checked});
-$('#reminderTime').addEventListener('input',()=>{$('#reminderPreviewTime').textContent=($('#reminderTime').value||'09:00')+' МСК'});
+$('#reminderTime').addEventListener('input',()=>{$('#reminderPreviewTime').textContent=($('#reminderTime').value||'18:00')+' МСК'});
 $('#saveReminderSettings').addEventListener('click',async()=>{
  const time=$('#reminderTime').value;
- if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){toast('Укажите корректное время по Москве.');return}
- reminderSettings={time,enabled:$('#reminderEnabled').checked};
+ if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)){toast('Укажите корректное время по Москве.');return}
+ reminderSettings={time,enabled:$('#reminderEnabled').checked,timezone:'Europe/Moscow'};
+ if(authUser){
+  try{const result=await apiRequest('/reminder-settings/me',{method:'PUT',body:JSON.stringify({reminderTime:time,enabled:reminderSettings.enabled})});reminderSettings={time:result.settings.reminderTime,enabled:result.settings.enabled!==0,timezone:'Europe/Moscow'};toast('Настройки синхронизированы с аккаунтом')}
+  catch(error){toast(error.message);return}
+ }else{toast('Войдите в аккаунт, чтобы сохранить настройки на сервере');return}
  await persist();renderReminderSettings();
- toast('Настройки сохранены на этом устройстве');
 });
-async function init(){await restore();view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();renderReminderSettings()}
+$('#reminderList').addEventListener('click',async event=>{
+ const button=event.target.closest('[data-reminder-action]');if(!button)return;
+ button.disabled=true;
+ try{
+  const id=encodeURIComponent(button.dataset.reminderId);
+  const action=button.dataset.reminderAction;
+  const body=action==='snooze'?{minutes:Number(button.dataset.minutes)}:{};
+  await apiRequest('/reminders/'+id+'/'+action,{method:'POST',body:JSON.stringify(body)});
+  await loadReminderData();
+  toast(action==='dismiss'?'Напоминание закрыто':'Напоминание отложено · время МСК');
+ }catch(error){toast(error.message);button.disabled=false}
+});
+async function init(){await restore();view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();renderReminderSettings();await connectAccount()}
 init();
 </script>
 </body>
