@@ -285,7 +285,7 @@ const schedule=[
 ];
 // Цикл начинается 1 декабря 2026 года и продолжается без сброса на границе месяцев.
 const anchor=new Date(2026,11,1);
-let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},serverCalendar=null,serverSlotMeta={},calendarUsers=[];
+let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},localReminderSettings=null,serverCalendar=null,serverSlotMeta={},calendarUsers=[];
 const keyDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parseDate=s=>new Date(s+'T12:00:00');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -295,8 +295,8 @@ function planFor(date){const k=keyDate(date);if(serverCalendar&&Object.prototype
 function typeLabel(kind){return ({banner:'Баннер',video:'Видео',adbanner:'Рекламный баннер',photo:'Свободное фото'})[kind]||kind}
 function kindOptions(placement){return placement==='story'?[['banner','Баннер'],['video','Видео']]:[['adbanner','Рекламный баннер'],['photo','Свободное фото']]}
 function openDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){resolve(null);return}const req=indexedDB.open('MatsuoAddPlanner',1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-async function persist(){const state={materials:materials.filter(m=>!m.remote).map(({fileUrl,...m})=>m),completed,overrides,reminderSettings};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
-async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{};reminderSettings=state.reminderSettings||{time:'18:00',enabled:true}}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
+async function persist(){const state={materials:materials.filter(m=>!m.remote).map(({fileUrl,...m})=>m),completed,overrides,reminderSettings:localReminderSettings||reminderSettings};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
+async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{};reminderSettings=state.reminderSettings||{time:'18:00',enabled:true};localReminderSettings=state.reminderSettings?{...state.reminderSettings}:null}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
 function renderCalendar(){
  $('#monthTitle').textContent=monthNames[view.getMonth()]+' '+view.getFullYear();
  const first=new Date(view.getFullYear(),view.getMonth(),1),start=(first.getDay()+6)%7,count=new Date(view.getFullYear(),view.getMonth()+1,0).getDate(),total=Math.ceil((start+count)/7)*7;let out='';
@@ -631,13 +631,84 @@ async function loadServerMaterials(date){
  materials=materials.filter(item=>!(item.remote&&item.date===date)).concat(remote);
  renderDetail();
 }
-async function uploadServerFile(file){
- const started=await apiRequest('/files',{method:'POST',body:JSON.stringify({fileName:file.name,contentType:file.type,size:file.size})});
- const response=await fetch(started.uploadUrl,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':file.type,'X-CSRF-Token':csrfToken},body:file});
+async function uploadServerFile(file,fileName='',fileType=''){
+ const name=file.name||fileName||'matsuo-material';
+ const contentType=file.type||fileType||'';
+ const started=await apiRequest('/files',{method:'POST',body:JSON.stringify({fileName:name,contentType,size:file.size})});
+ const response=await fetch(started.uploadUrl,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':contentType,'X-CSRF-Token':csrfToken},body:file});
  let result={};try{result=await response.json()}catch(error){}
  if(!response.ok)throw new Error(result?.error?.message||'Не удалось загрузить файл в R2');
  return result.fileId;
 }
+function renderLocalImportPanel(){
+ const localMaterials=materials.filter(item=>!item.remote);
+ const overrideDates=Object.keys(overrides||{});
+ const hasReminder=!!localReminderSettings;
+ const hasData=localMaterials.length||overrideDates.length||hasReminder;
+ $('#localImportPanel').hidden=!authUser||!hasData;
+ if(!authUser||!hasData)return;
+ $('#localImportSummary').textContent='Локальных материалов: '+localMaterials.length+' · ручных изменений календаря: '+overrideDates.length+' · локальные настройки напоминаний: '+(hasReminder?'есть':'нет')+'. Отметки «Рассылка сделана» останутся на этом устройстве.';
+ const canImport=(localMaterials.length&&hasPermission('materials.manage'))||(overrideDates.length&&hasPermission('calendar.manage'))||hasReminder;
+ $('#importLocalData').disabled=!canImport;
+}
+async function importLocalData(){
+ if(!authUser)return;
+ const button=$('#importLocalData'),progress=$('#localImportProgress');
+ button.disabled=true;let materialsDone=0,overridesDone=0,failed=0;
+ try{
+  if(localReminderSettings){
+   try{
+    const settings=await apiRequest('/reminder-settings/me',{method:'PUT',body:JSON.stringify({reminderTime:localReminderSettings.time||'18:00',enabled:localReminderSettings.enabled!==false})});
+    reminderSettings={time:settings.settings.reminderTime,enabled:settings.settings.enabled!==0,timezone:'Europe/Moscow'};
+    localReminderSettings=null;
+   }catch(error){failed++;progress.textContent='Не удалось перенести настройки напоминаний: '+error.message}
+  }
+  if(hasPermission('calendar.manage')){
+   const projectIds={'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'};
+   for(const date of Object.keys(overrides||{})){
+    try{
+     const plan=overrides[date];
+     await apiRequest('/calendar/generate',{method:'POST',body:JSON.stringify({from:date,to:date})});
+     const result=await apiRequest('/calendar?from='+date+'&to='+date);
+     const items=result.items||[];
+     if(items.some(item=>item.assignmentLocked||item.manuallyConfirmed)){failed++;continue}
+     let complete=true;
+     for(const placement of ['story','feed']){
+      const localSlots=plan[placement]||[];
+      const serverSlots=items.filter(item=>item.placement===placement).sort((a,b)=>a.slotOrder-b.slotOrder);
+      for(let index=0;index<localSlots.length;index++){
+       const slot=serverSlots[index],desired=localSlots[index];
+       if(!slot||!desired){complete=false;continue}
+       const projectId=projectIds[desired[0]];
+       if(!projectId){complete=false;continue}
+       if(slot.projectId!==projectId||slot.materialType!==desired[1]){
+        await apiRequest('/schedule-items/'+encodeURIComponent(slot.id),{method:'PATCH',body:JSON.stringify({projectId,materialType:desired[1],expectedVersion:slot.version})});
+       }
+      }
+     }
+     if(complete){delete overrides[date];overridesDone++}else failed++;
+    }catch(error){failed++;progress.textContent='Часть изменений календаря не перенесена: '+error.message}
+   }
+  }
+  if(hasPermission('materials.manage')){
+   for(const item of [...materials.filter(entry=>!entry.remote)]){
+    try{
+     if(!(item.fileBlob instanceof Blob))throw new Error('В локальной записи нет самого файла');
+     const fileId=await uploadServerFile(item.fileBlob,item.fileName,item.fileType);
+     const projectId=({'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'})[item.project];
+     await apiRequest('/materials',{method:'POST',body:JSON.stringify({date:item.date,projectId,placement:item.placement,materialType:item.kind,adText:item.copy||'',fileId})});
+     materials=materials.filter(entry=>entry.id!==item.id);materialsDone++;
+    }catch(error){failed++;progress.textContent='Не удалось перенести материал «'+(item.fileName||'без названия')+'»: '+error.message}
+   }
+  }
+  await persist();
+  try{await loadServerCalendar();await loadServerMaterials(keyDate(selected));await loadWorkdayStatus(keyDate(selected))}catch(error){failed++}
+  renderLocalImportPanel();
+  progress.textContent='Перенесено материалов: '+materialsDone+' · изменений календаря: '+overridesDone+' · ошибок/пропусков: '+failed+'. Исходные данные удаляются только после успешного переноса соответствующей записи.';
+  toast(failed?'Перенос завершён частично. Неперенесённые данные остались на устройстве.':'Локальные данные успешно перенесены на сервер.');
+ }finally{button.disabled=false;renderLocalImportPanel()}
+}
+$('#importLocalData').addEventListener('click',importLocalData);
 async function loadTelegramSettings(){
  if(!authUser){$('#telegramLinkState').textContent='Войдите, чтобы привязать личный Telegram';$('#createTelegramCode').disabled=true;$('#unlinkTelegram').hidden=true;$('#registerTelegramWebhook').hidden=true;return}
  $('#createTelegramCode').disabled=false;
@@ -700,6 +771,7 @@ async function connectAccount(){
  try{await loadUserManagement()}catch(error){$('#userManagement').hidden=true;toast('Не удалось загрузить список участников: '+error.message)}
   try{await loadReporting()}catch(error){$('#reportingPanel').hidden=true;toast('Не удалось загрузить отчёты: '+error.message)}
   try{await loadTelegramSettings()}catch(error){$('#telegramLinkState').textContent='Telegram API пока недоступен: '+error.message}
+  renderLocalImportPanel()
 }
 $('#ownerSetupForm').addEventListener('submit',async event=>{
  event.preventDefault();
@@ -785,6 +857,7 @@ $('#saveReminderSettings').addEventListener('click',async()=>{
   try{const result=await apiRequest('/reminder-settings/me',{method:'PUT',body:JSON.stringify({reminderTime:time,enabled:reminderSettings.enabled})});reminderSettings={time:result.settings.reminderTime,enabled:result.settings.enabled!==0,timezone:'Europe/Moscow'};toast('Настройки синхронизированы с аккаунтом')}
   catch(error){toast(error.message);return}
  }else{
+  localReminderSettings={...reminderSettings};
   await persist();
   renderReminderSettings();
   toast('Сохранено только на этом устройстве. Для серверных напоминаний войдите в аккаунт.');
