@@ -128,3 +128,21 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("FILE_FORMAT_MISMATCH", source)
         self.assertIn("m.scheduled_date AS date", source)
 
+    def test_file_upload_checks_signature_and_uses_private_bucket(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn("async function matchesFileSignature(stream, contentType)", source)
+        self.assertIn("FILE_SIGNATURE_MISMATCH", source)
+        self.assertIn("body.size > 90 * 1024 * 1024", source)
+        self.assertIn("private/\\" + auth.user.id + \\"/", source)
+        self.assertIn("expired-upload-cleanup", source)
+
+    def test_frontend_materials_use_server_upload_and_crud_when_signed_in(self):
+        frontend = FRONTEND.read_text(encoding="utf-8")
+        self.assertIn("async function loadServerMaterials(date)", frontend)
+        self.assertIn("async function uploadServerFile(file)", frontend)
+        self.assertIn("method:'PUT'", frontend)
+        self.assertIn("apiRequest('/materials',{method:'POST'", frontend)
+        self.assertIn("apiRequest('/materials/'+encodeURIComponent(old.id),{method:'PATCH'", frontend)
+        self.assertIn("apiRequest('/materials/'+encodeURIComponent(editing),{method:'DELETE'", frontend)
+        self.assertIn("materials.filter(m=>!m.remote)", frontend)
+
