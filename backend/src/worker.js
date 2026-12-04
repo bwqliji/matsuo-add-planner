@@ -533,7 +533,7 @@ async function handle(request, env) {
       await env.DB.batch([
         env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE schedule_item_id=? AND status IN ('pending','snoozed')").bind(itemId),
         env.DB.prepare("DELETE FROM reminder_items WHERE schedule_item_id=?").bind(itemId),
-        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND id IN (SELECT ri.reminder_id FROM reminder_items ri) AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)").bind()
+        env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE bundle_date IS NOT NULL AND status IN ('pending','snoozed') AND NOT EXISTS (SELECT 1 FROM reminder_items ri WHERE ri.reminder_id=reminders.id)")
       ]);
     }
     return response({ ok: true, item: { id: itemId, status: body.status, manuallyConfirmed: !!confirmed, version: body.expectedVersion + 1 } }, 200, headers);
