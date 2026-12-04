@@ -204,13 +204,13 @@ const schedule=[
 ];
 // Цикл начинается 1 декабря 2026 года и продолжается без сброса на границе месяцев.
 const anchor=new Date(2026,11,1);
-let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true};
+let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},serverCalendar=null,serverSlotMeta={};
 const keyDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parseDate=s=>new Date(s+'T12:00:00');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),2500)}
 function dayPlan(date){const diff=Math.round((new Date(date.getFullYear(),date.getMonth(),date.getDate())-anchor)/86400000);return schedule[((diff%14)+14)%14]}
-function planFor(date){const k=keyDate(date);return overrides[k]||structuredClone(dayPlan(date))}
+function planFor(date){const k=keyDate(date);if(serverCalendar&&Object.prototype.hasOwnProperty.call(serverCalendar,k))return serverCalendar[k];return overrides[k]||structuredClone(dayPlan(date))}
 function typeLabel(kind){return ({banner:'Баннер',video:'Видео',adbanner:'Рекламный баннер',photo:'Свободное фото'})[kind]||kind}
 function kindOptions(placement){return placement==='story'?[['banner','Баннер'],['video','Видео']]:[['adbanner','Рекламный баннер'],['photo','Свободное фото']]}
 function openDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){resolve(null);return}const req=indexedDB.open('MatsuoAddPlanner',1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
@@ -262,7 +262,7 @@ function updatePlanKindOptions(selectedKind){
 function openPlanEditor(placement,index){
  const plan=planFor(selected),entry=plan[placement]?.[index];
  if(!entry)return;
- pendingPlanEdit={placement,index};
+ pendingPlanEdit={placement,index,slotMeta:serverSlotMeta[keyDate(selected)]?.[placement]?.[index]||null};
  $('#planProject').value=entry[0];
  updatePlanKindOptions(entry[1]);
  $('#planModal').classList.add('open');
@@ -277,9 +277,18 @@ $('#planForm').addEventListener('submit',async e=>{
  const project=$('#planProject').value,kind=$('#planKind').value,options=kindOptions(pendingPlanEdit.placement).map(option=>option[0]);
  if(!projects.includes(project)||!options.includes(kind)){toast('Проверьте проект и формат размещения.');return}
  const plan=planFor(selected);
+ if(pendingPlanEdit.slotMeta&&authUser){
+  try{
+   const meta=pendingPlanEdit.slotMeta;
+   const projectId=({'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'})[project];
+   await apiRequest('/schedule-items/'+encodeURIComponent(meta.id),{method:'PATCH',body:JSON.stringify({projectId,materialType:kind,expectedVersion:meta.version})});
+   closePlanEditor();await loadServerCalendar();toast('Назначение сохранено на сервере');
+  }catch(error){toast(error.message)}
+  return;
+ }
  plan[pendingPlanEdit.placement][pendingPlanEdit.index]=[project,kind];
  overrides[keyDate(selected)]=plan;
- await persist();closePlanEditor();renderCalendar();renderDetail();toast('План дня изменён');
+ await persist();closePlanEditor();renderCalendar();renderDetail();toast('План дня изменён локально');
 });
 $('#placement').addEventListener('change',()=>updateKindOptions());
 $('#file').addEventListener('change',e=>{pendingFile=e.target.files[0]||null;if(pendingFile)$('#fileHint').textContent=pendingFile.name+' · '+Math.round(pendingFile.size/1024)+' КБ'});
@@ -296,7 +305,7 @@ $('#materialForm').addEventListener('submit',async e=>{
 $('#deleteBtn').onclick=async()=>{if(!editing)return;materials=materials.filter(m=>m.id!==editing);await persist();closeModal();renderCalendar();renderDetail();toast('Материал удалён')};
 $('#close').onclick=closeModal;$('#cancel').onclick=closeModal;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()});
 $('#addBtn').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addDay').onclick=()=>openModal(null,{date:keyDate(selected)});$('#addStory').onclick=()=>openModal(null,{date:keyDate(selected),placement:'story'});$('#addFeed').onclick=()=>openModal(null,{date:keyDate(selected),placement:'feed'});
-$('#prev').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar()};$('#next').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar()};$('#todayBtn').onclick=()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
+$('#prev').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#next').onclick=async()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCalendar();if(authUser)await loadServerCalendar()};$('#todayBtn').onclick=async()=>{view=new Date();selected=new Date();renderCalendar();renderDetail();if(authUser)await loadServerCalendar();$('#dayDetail').scrollIntoView({behavior:'smooth',block:'start'})};
 $('#doneBtn').onclick=async()=>{const k=keyDate(selected);if(completed[k]){toast('Для отмены отметки дважды нажмите на ячейку дня.');return}completed[k]=true;await persist();renderCalendar();renderDetail();toast('День отмечен как завершённый')};
 let pendingUndo=null;function closeConfirm(){$('#confirmModal').classList.remove('open');pendingUndo=null}
 $('#confirmClose').onclick=closeConfirm;$('#keepDone').onclick=closeConfirm;$('#confirmModal').addEventListener('click',e=>{if(e.target===$('#confirmModal'))closeConfirm()});
@@ -338,6 +347,30 @@ function renderReminderCenter(reminders=[]){
   return '<article class="reminder-card"><div class="reminder-card-top"><strong>Реклама на '+safeText(reminder.bundleDate||reminder.items?.[0]?.date||'сегодня')+'</strong><span>'+safeText(new Date(reminder.scheduledAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}))+' МСК</span></div><ul class="reminder-items">'+(items||'<li>Нет актуальных задач</li>')+'</ul><div class="reminder-actions"><button class="done" data-reminder-action="dismiss" data-reminder-id="'+safeText(reminder.id)+'">Готово</button><button data-reminder-action="snooze" data-minutes="5" data-reminder-id="'+safeText(reminder.id)+'">+5 мин</button><button data-reminder-action="snooze" data-minutes="15" data-reminder-id="'+safeText(reminder.id)+'">+15 мин</button><button data-reminder-action="snooze" data-minutes="30" data-reminder-id="'+safeText(reminder.id)+'">+30 мин</button><button data-reminder-action="snooze" data-minutes="60" data-reminder-id="'+safeText(reminder.id)+'">+1 час</button></div><div class="reminder-custom-snooze"><label>Другое время (МСК)</label><input type="date" data-custom-date><input type="time" data-custom-time><button data-reminder-action="snooze-custom" data-reminder-id="'+safeText(reminder.id)+'">Отложить до выбранного времени</button></div></article>'
  }).join('');
 }
+const projectIdToLabel={'matsuo-agency':'matsuo agency','matsuo-dispatch':'matsuo dispatch','matsuo-chat':'matsuo chat','matsuo-kf':'matsuo kf'};
+async function loadServerCalendar(){
+ if(!authUser)return;
+ const year=view.getFullYear(),month=view.getMonth();
+ const from=keyDate(new Date(year,month,1)),to=keyDate(new Date(year,month+1,0));
+ let generated=false;
+ try{await apiRequest('/calendar/generate',{method:'POST',body:JSON.stringify({from,to})});generated=true}
+ catch(error){/* Read-only users may still load an already generated calendar. */}
+ const result=await apiRequest('/calendar?from='+from+'&to='+to);
+ const next={},meta={};
+ for(let day=1;day<=new Date(year,month+1,0).getDate();day++){
+  const date=keyDate(new Date(year,month,day));next[date]={story:[],feed:[]};meta[date]={story:[],feed:[]};
+ }
+ (result.items||[]).forEach(item=>{
+  const date=item.date,placement=item.placement;
+  if(!next[date]||!['story','feed'].includes(placement))return;
+  const project=projectIdToLabel[item.projectId]||item.projectId;
+  next[date][placement].push([project,item.materialType]);
+  meta[date][placement].push({id:item.id,version:item.version,status:item.status,assigneeId:item.assigneeId,assignmentLocked:!!item.assignmentLocked,manuallyConfirmed:!!item.manuallyConfirmed});
+ });
+ serverCalendar=next;serverSlotMeta=meta;
+ renderCalendar();renderDetail();
+ if(!generated&&!(result.items||[]).length)toast('Серверный календарь пуст: для создания плана нужны права управления календарём.');
+}
 async function loadReminderData(){
  const settings=await apiRequest('/reminder-settings/me');
  reminderSettings={time:settings.settings.reminderTime||'18:00',enabled:settings.settings.enabled!==0,timezone:'Europe/Moscow'};
@@ -367,6 +400,7 @@ async function connectAccount(){
   $('#reminderSaveState').textContent='Вход выполнен, но API напоминаний пока не готово: '+error.message;
   $('#reminderCenterState').textContent='Ожидает настройки сервера';
  }
+ try{await loadServerCalendar()}catch(error){toast('Не удалось загрузить серверный календарь: '+error.message)}
 }
 $('#ownerSetupForm').addEventListener('submit',async event=>{
  event.preventDefault();
@@ -400,7 +434,7 @@ $('#loginForm').addEventListener('submit',async event=>{
  finally{button.disabled=false;button.textContent='Войти'}
 });
 $('#logoutButton').addEventListener('click',async()=>{
- try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
+ try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};renderCalendar();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
  catch(error){toast(error.message)}
 });
 $('#reminderEnabled').addEventListener('change',()=>{$('#reminderTime').disabled=!$('#reminderEnabled').checked});
