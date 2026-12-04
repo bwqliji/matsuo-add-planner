@@ -285,7 +285,7 @@ const schedule=[
 ];
 // Цикл начинается 1 декабря 2026 года и продолжается без сброса на границе месяцев.
 const anchor=new Date(2026,11,1);
-let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},localReminderSettings=null,serverCalendar=null,serverSlotMeta={},calendarUsers=[];
+let view=new Date(),selected=new Date(),materials=[],completed={},overrides={},editing=null,pendingFile=null,db=null,lastTap={date:'',time:0},reminderSettings={time:'18:00',enabled:true},localReminderSettings=null,localReminderSettingsPending=false,serverCalendar=null,serverSlotMeta={},calendarUsers=[];
 const keyDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parseDate=s=>new Date(s+'T12:00:00');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -295,8 +295,8 @@ function planFor(date){const k=keyDate(date);if(serverCalendar&&Object.prototype
 function typeLabel(kind){return ({banner:'Баннер',video:'Видео',adbanner:'Рекламный баннер',photo:'Свободное фото'})[kind]||kind}
 function kindOptions(placement){return placement==='story'?[['banner','Баннер'],['video','Видео']]:[['adbanner','Рекламный баннер'],['photo','Свободное фото']]}
 function openDB(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){resolve(null);return}const req=indexedDB.open('MatsuoAddPlanner',1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-async function persist(){const state={materials:materials.filter(m=>!m.remote).map(({fileUrl,...m})=>m),completed,overrides,reminderSettings:localReminderSettings||reminderSettings};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
-async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{};reminderSettings=state.reminderSettings||{time:'18:00',enabled:true};localReminderSettings=state.reminderSettings?{...state.reminderSettings}:null}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
+async function persist(){const state={materials:materials.filter(m=>!m.remote).map(({fileUrl,...m})=>m),completed,overrides,reminderSettings,localReminderSettings,localReminderSettingsPending};try{if(db){await new Promise((res,rej)=>{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(state,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}else{localStorage.setItem('matsuo-planner-state',JSON.stringify(state,(k,v)=>v instanceof Blob?null:v))}}catch(e){toast('Не удалось сохранить данные на устройстве. Проверьте свободное место.')}}
+async function restore(){try{db=await openDB();let state;if(db)state=await new Promise((res,rej)=>{const r=db.transaction('state').objectStore('state').get('main');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});else state=JSON.parse(localStorage.getItem('matsuo-planner-state')||'null');if(state){materials=state.materials||[];materials.forEach(m=>{if(m.fileBlob instanceof Blob)m.fileUrl=URL.createObjectURL(m.fileBlob)});completed=state.completed||{};overrides=state.overrides||{};reminderSettings=state.reminderSettings||{time:'18:00',enabled:true};localReminderSettingsPending=state.localReminderSettingsPending===undefined?!!state.reminderSettings:!!state.localReminderSettingsPending;localReminderSettings=localReminderSettingsPending?(state.localReminderSettings||state.reminderSettings?{...(state.localReminderSettings||state.reminderSettings)}:null):null}}catch(e){toast('Хранилище недоступно — изменения могут не сохраниться.')}}
 function renderCalendar(){
  $('#monthTitle').textContent=monthNames[view.getMonth()]+' '+view.getFullYear();
  const first=new Date(view.getFullYear(),view.getMonth(),1),start=(first.getDay()+6)%7,count=new Date(view.getFullYear(),view.getMonth()+1,0).getDate(),total=Math.ceil((start+count)/7)*7;let out='';
@@ -643,7 +643,7 @@ async function uploadServerFile(file,fileName='',fileType=''){
 function renderLocalImportPanel(){
  const localMaterials=materials.filter(item=>!item.remote);
  const overrideDates=Object.keys(overrides||{});
- const hasReminder=!!localReminderSettings;
+ const hasReminder=localReminderSettingsPending&&!!localReminderSettings;
  const hasData=localMaterials.length||overrideDates.length||hasReminder;
  $('#localImportPanel').hidden=!authUser||!hasData;
  if(!authUser||!hasData)return;
@@ -660,7 +660,7 @@ async function importLocalData(){
    try{
     const settings=await apiRequest('/reminder-settings/me',{method:'PUT',body:JSON.stringify({reminderTime:localReminderSettings.time||'18:00',enabled:localReminderSettings.enabled!==false})});
     reminderSettings={time:settings.settings.reminderTime,enabled:settings.settings.enabled!==0,timezone:'Europe/Moscow'};
-    localReminderSettings=null;
+    localReminderSettings=null;localReminderSettingsPending=false;await persist();
    }catch(error){failed++;progress.textContent='Не удалось перенести настройки напоминаний: '+error.message}
   }
   if(hasPermission('calendar.manage')){
@@ -671,7 +671,7 @@ async function importLocalData(){
      await apiRequest('/calendar/generate',{method:'POST',body:JSON.stringify({from:date,to:date})});
      const result=await apiRequest('/calendar?from='+date+'&to='+date);
      const items=result.items||[];
-     if(items.some(item=>item.assignmentLocked||item.manuallyConfirmed)){failed++;continue}
+     
      let complete=true;
      for(const placement of ['story','feed']){
       const localSlots=plan[placement]||[];
@@ -682,11 +682,12 @@ async function importLocalData(){
        const projectId=projectIds[desired[0]];
        if(!projectId){complete=false;continue}
        if(slot.projectId!==projectId||slot.materialType!==desired[1]){
+        if(slot.assignmentLocked||slot.manuallyConfirmed){complete=false;continue}
         await apiRequest('/schedule-items/'+encodeURIComponent(slot.id),{method:'PATCH',body:JSON.stringify({projectId,materialType:desired[1],expectedVersion:slot.version})});
        }
       }
      }
-     if(complete){delete overrides[date];overridesDone++}else failed++;
+     if(complete){delete overrides[date];overridesDone++;await persist()}else failed++;
     }catch(error){failed++;progress.textContent='Часть изменений календаря не перенесена: '+error.message}
    }
   }
@@ -697,7 +698,7 @@ async function importLocalData(){
      const fileId=await uploadServerFile(item.fileBlob,item.fileName,item.fileType);
      const projectId=({'matsuo agency':'matsuo-agency','matsuo dispatch':'matsuo-dispatch','matsuo chat':'matsuo-chat','matsuo kf':'matsuo-kf'})[item.project];
      await apiRequest('/materials',{method:'POST',body:JSON.stringify({date:item.date,projectId,placement:item.placement,materialType:item.kind,adText:item.copy||'',fileId})});
-     materials=materials.filter(entry=>entry.id!==item.id);materialsDone++;
+     materials=materials.filter(entry=>entry.id!==item.id);materialsDone++;await persist();
     }catch(error){failed++;progress.textContent='Не удалось перенести материал «'+(item.fileName||'без названия')+'»: '+error.message}
    }
   }
@@ -857,7 +858,7 @@ $('#saveReminderSettings').addEventListener('click',async()=>{
   try{const result=await apiRequest('/reminder-settings/me',{method:'PUT',body:JSON.stringify({reminderTime:time,enabled:reminderSettings.enabled})});reminderSettings={time:result.settings.reminderTime,enabled:result.settings.enabled!==0,timezone:'Europe/Moscow'};toast('Настройки синхронизированы с аккаунтом')}
   catch(error){toast(error.message);return}
  }else{
-  localReminderSettings={...reminderSettings};
+  localReminderSettings={...reminderSettings};localReminderSettingsPending=true;
   await persist();
   renderReminderSettings();
   toast('Сохранено только на этом устройстве. Для серверных напоминаний войдите в аккаунт.');
