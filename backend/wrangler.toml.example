@@ -1,0 +1,17 @@
+# TEMPLATE ONLY — do not deploy before replacing the D1 ID and reviewing settings.
+name = "matsuo-add-planner-api-test"
+main = "backend/src/worker.js"
+compatibility_date = "2026-12-04"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "matsuo-add-planner-test"
+database_id = "REPLACE_WITH_TEST_D1_DATABASE_ID"
+
+[vars]
+APP_ORIGIN = "https://REPLACE_WITH_PAGES_DOMAIN"
+COOKIE_SAMESITE = "Lax"
+
+# Keep BOOTSTRAP_SECRET and RATE_LIMIT_SECRET out of this file.
+# Add them only as encrypted Worker Secrets in Cloudflare Dashboard.
+# Do not enable Cron until migrations and reminder generation pass on test D1.
