@@ -11,6 +11,7 @@ MIGRATION_0005 = ROOT / "backend" / "migrations" / "0005_grouped_daily_reminders
 MIGRATION_0006 = ROOT / "backend" / "migrations" / "0006_material_dates.sql"
 MIGRATION_0007 = ROOT / "backend" / "migrations" / "0007_telegram_linking.sql"
 MIGRATION_0008 = ROOT / "backend" / "migrations" / "0008_schedule_slot_order.sql"
+MIGRATION_0009 = ROOT / "backend" / "migrations" / "0009_workday_mailing_marks.sql"
 
 RATE_LIMIT_UPSERT = """
 INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at)
@@ -43,6 +44,14 @@ class SchemaMigrationTests(unittest.TestCase):
         self.db.executescript(MIGRATION_0006.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0007.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0008.read_text(encoding="utf-8"))
+        self.db.executescript(MIGRATION_0009.read_text(encoding="utf-8"))
+
+    def test_workday_mailing_marker_migration_creates_server_table(self):
+        self.apply_all_migrations()
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(workday_mailing_marks)")}
+        self.assertIn("work_date", columns)
+        self.assertIn("marked_by", columns)
+        self.assertIn("marked_at", columns)
 
     def test_schedule_slot_order_migration_adds_indexed_order_column(self):
         self.apply_all_migrations()
