@@ -659,6 +659,9 @@ async function importLocalData(){
  if(!authUser)return;
  const button=$('#importLocalData'),progress=$('#localImportProgress');
  button.disabled=true;let materialsDone=0,overridesDone=0,failed=0;
+ if(Object.keys(overrides||{}).length&&!hasPermission('calendar.manage'))failed+=Object.keys(overrides).length;
+ if(materials.filter(item=>!item.remote).length&&!hasPermission('materials.manage'))failed+=materials.filter(item=>!item.remote).length;
+ if(Object.values(completed||{}).some(Boolean)&&!hasPermission('calendar.manage'))failed+=Object.values(completed).filter(Boolean).length;
  try{
   if(localReminderSettings){
    try{
@@ -760,7 +763,7 @@ async function connectAccount(){
  let me;
  try{me=await apiRequest('/auth/me')}
  catch(error){
-  authUser=null;csrfToken='';apiReady=false;serverCalendar=null;serverSlotMeta={};serverMailingMarks=new Set();materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;$('#telegramLinkState').textContent='Войдите, чтобы привязать личный Telegram';$('#createTelegramCode').disabled=true;
+  authUser=null;csrfToken='';apiReady=false;serverCalendar=null;serverSlotMeta={};serverMailingMarks=new Set();materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;$('#localImportPanel').hidden=true;$('#reportingPanel').hidden=true;$('#telegramLinkState').textContent='Войдите, чтобы привязать личный Telegram';$('#createTelegramCode').disabled=true;
   renderCalendar();renderReminderSettings();renderReminderCenter([]);
   $('#reminderSaveState').textContent='Войдите для синхронизации настроек. Если база ещё не настроена, здесь появится форма владельца.';
   $('#ownerSetup').hidden=true;
@@ -855,7 +858,7 @@ $('#permissionForm').addEventListener('submit',async event=>{
  finally{button.disabled=false}
 });
 $('#logoutButton').addEventListener('click',async()=>{
- try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;$('#reportingPanel').hidden=true;$('#telegramLinkState').textContent='Войдите, чтобы привязать личный Telegram';$('#createTelegramCode').disabled=true;$('#unlinkTelegram').hidden=true;$('#registerTelegramWebhook').hidden=true;$('#telegramCodeBox').hidden=true;renderCalendar();renderDetail();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
+ try{await apiRequest('/auth/logout',{method:'POST'});authUser=null;csrfToken='';serverCalendar=null;serverSlotMeta={};materials=materials.filter(item=>!item.remote);$('#userManagement').hidden=true;$('#localImportPanel').hidden=true;$('#reportingPanel').hidden=true;$('#telegramLinkState').textContent='Войдите, чтобы привязать личный Telegram';$('#createTelegramCode').disabled=true;$('#unlinkTelegram').hidden=true;$('#registerTelegramWebhook').hidden=true;$('#telegramCodeBox').hidden=true;renderCalendar();renderDetail();renderReminderSettings();renderReminderCenter([]);toast('Вы вышли из аккаунта')}
  catch(error){toast(error.message)}
 });
 $('#reminderEnabled').addEventListener('change',()=>{$('#reminderTime').disabled=!$('#reminderEnabled').checked});
