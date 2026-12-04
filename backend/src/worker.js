@@ -247,7 +247,7 @@ async function handle(request, env) {
     const csrfError = requireCsrf(request, auth.user, headers);
     if (csrfError) return csrfError;
     const body = await readJson(request);
-    if (!body || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(body.reminderTime || "") ||
+    if (!body || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.reminderTime || "") ||
         (body.enabled !== undefined && typeof body.enabled !== "boolean")) {
       return error("VALIDATION_ERROR", "Укажите время в формате ЧЧ:ММ и настройку включения", 400, headers);
     }
@@ -263,7 +263,7 @@ async function handle(request, env) {
       .bind(auth.user.id).all();
     return response({ ok: true, reminders: rows.results || [] }, 200, headers);
   }
-  const reminderActionMatch = path.match(/^\\/api\\/v1\\/reminders\\/([^/]+)\\/(snooze|dismiss)$/);
+  const reminderActionMatch = path.match(/^\/api\/v1\/reminders\/([^/]+)\/(snooze|dismiss)$/);
   if (reminderActionMatch && method === "POST") {
     const auth = await requireUser(request, env, headers);
     if (auth.response) return auth.response;
