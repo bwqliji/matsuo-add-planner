@@ -201,6 +201,11 @@
   </div>
   <div class="report-controls" id="auditControls"><label>История с<input id="auditFrom" type="date"></label><label>по<input id="auditTo" type="date"></label><button class="primary" id="refreshAudit" type="button">Обновить историю</button></div>
   <div class="audit-list" id="auditList"><div class="reminder-empty">История пока не загружена.</div></div>
+  <div class="report-box" id="archiveSection" hidden>
+   <h3>Архив публикаций</h3>
+   <div class="report-controls"><label>С<input id="archiveFrom" type="date"></label><label>по<input id="archiveTo" type="date"></label><label>Статус<select id="archiveStatus"><option value="all">Все</option><option value="published">Опубликовано</option><option value="cancelled">Отменено</option></select></label><button class="primary" id="refreshArchive" type="button">Показать архив</button></div>
+   <div class="audit-list" id="archiveList"><div class="reminder-empty">Архив пока не загружен.</div></div>
+  </div>
  </div>
 </section>
 <div class="footer"><span>MATSUO ADD PLANNER</span><span>Japanese-inspired campaign workspace</span></div>
