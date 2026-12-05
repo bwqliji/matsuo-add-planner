@@ -111,7 +111,7 @@ async function storeMediaObject(env, fileId, stream, expectedSize, contentType) 
         const chunk = merged.slice(offset, offset + chunkSize);
         batch.push(env.MEDIA.prepare("INSERT INTO media_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(fileId, index++, chunk));
         offset += chunkSize;
-        if (batch.length >= 10) await flush();
+        if (batch.length >= 4) await flush();
       }
       carry = merged.slice(offset);
     }
