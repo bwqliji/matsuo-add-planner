@@ -11,9 +11,10 @@ database_name = "matsuo-add-planner-test"
 database_id = "REPLACE_WITH_TEST_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "matsuo-add-planner-files-test"
+[[d1_databases]]
+binding = "MEDIA"
+database_name = "matsuo-add-planner-media-test"
+database_id = "REPLACE_WITH_TEST_MEDIA_D1_DATABASE_ID"
 
 [vars]
 APP_ORIGIN = "https://REPLACE_WITH_TEST_PAGES_DOMAIN"
