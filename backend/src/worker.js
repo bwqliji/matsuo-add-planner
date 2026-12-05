@@ -79,6 +79,64 @@ async function matchesFileSignature(stream, contentType) {
   if (contentType === "video/mp4" || contentType === "video/quicktime") return String.fromCharCode(...b.slice(4,8)) === "ftyp";
   return false;
 }
+async function deleteMediaObject(env, fileId) {
+  if (!env.MEDIA) return;
+  await env.MEDIA.batch([
+    env.MEDIA.prepare("DELETE FROM media_chunks WHERE file_id=?").bind(fileId),
+    env.MEDIA.prepare("DELETE FROM media_objects WHERE file_id=?").bind(fileId)
+  ]);
+}
+async function storeMediaObject(env, fileId, stream, expectedSize, contentType) {
+  if (!env.MEDIA) throw new Error("MEDIA binding is not configured");
+  const reader = stream.getReader();
+  const chunkSize = 256 * 1024;
+  let carry = new Uint8Array(0), total = 0, index = 0, batch = [];
+  async function flush() {
+    if (!batch.length) return;
+    await env.MEDIA.batch(batch);
+    batch = [];
+  }
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      const incoming = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value);
+      total += incoming.byteLength;
+      if (total > expectedSize) throw new Error("FILE_SIZE_EXCEEDED");
+      const merged = new Uint8Array(carry.byteLength + incoming.byteLength);
+      merged.set(carry);
+      merged.set(incoming, carry.byteLength);
+      let offset = 0;
+      while (merged.byteLength - offset >= chunkSize) {
+        const chunk = merged.slice(offset, offset + chunkSize);
+        batch.push(env.MEDIA.prepare("INSERT INTO media_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(fileId, index++, chunk));
+        offset += chunkSize;
+        if (batch.length >= 10) await flush();
+      }
+      carry = merged.slice(offset);
+    }
+    if (carry.byteLength) batch.push(env.MEDIA.prepare("INSERT INTO media_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(fileId, index++, carry));
+    await flush();
+    if (total !== expectedSize) throw new Error("FILE_SIZE_MISMATCH");
+    await env.MEDIA.prepare("INSERT INTO media_objects(file_id,total_size,content_type,chunk_count) VALUES(?,?,?,?)").bind(fileId,total,contentType,index).run();
+    return {size:total,chunks:index};
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    await deleteMediaObject(env,fileId).catch(() => {});
+    throw err;
+  }
+}
+function mediaReadableStream(env,fileId,chunkCount) {
+  let index=0;
+  return new ReadableStream({
+    async pull(controller) {
+      if (index>=chunkCount) { controller.close(); return; }
+      const row=await env.MEDIA.prepare("SELECT chunk_data FROM media_chunks WHERE file_id=? AND chunk_index=?").bind(fileId,index++).first();
+      if (!row) { controller.error(new Error("MEDIA_CHUNK_MISSING")); return; }
+      controller.enqueue(row.chunk_data instanceof Uint8Array ? row.chunk_data : new Uint8Array(row.chunk_data));
+    }
+  });
+}
 async function readJson(request) {
   if (!(request.headers.get("Content-Type") || "").toLowerCase().includes("application/json")) return null;
   return request.json().catch(() => null);
