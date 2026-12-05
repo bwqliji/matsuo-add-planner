@@ -674,7 +674,7 @@ async function handle(request, env) {
       await uploadStream.cancel();
       return error("FILE_SIGNATURE_MISMATCH", "Содержимое файла не соответствует заявленному типу", 400, headers);
     }
-    const fileId = id();
+    const fileId = uploadId;
     let object;
     try {
       object = await storeMediaObject(env,fileId,uploadStream,upload.expected_size_bytes,upload.declared_content_type);
