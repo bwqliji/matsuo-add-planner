@@ -353,19 +353,19 @@ async function cleanupExpiredUploads(env) {
     "SELECT id,r2_key FROM file_uploads WHERE status='pending' AND expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY expires_at LIMIT 100"
   ).all();
   const rows = expired.results || [];
-  if (env.FILES) await Promise.all(rows.map(row => env.FILES.delete(row.r2_key)));
+  if (env.MEDIA) await Promise.all(rows.map(row => deleteMediaObject(env,row.id)));
   if (rows.length) {
     await env.DB.batch(rows.map(row => env.DB.prepare(
       "UPDATE file_uploads SET status='failed',failure_code='EXPIRED' WHERE id=? AND status='pending'"
     ).bind(row.id)));
   }
   let unusedCount = 0;
-  if (env.FILES) {
+  if (env.MEDIA) {
     const unused = await env.DB.prepare(
       "SELECT fu.id,fu.file_id,f.r2_key FROM file_uploads fu JOIN files f ON f.id=fu.file_id LEFT JOIN materials m ON m.file_id=f.id WHERE fu.status='uploaded' AND fu.created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') AND m.id IS NULL LIMIT 100"
     ).all();
     const unusedRows = unused.results || [];
-    await Promise.all(unusedRows.map(row => env.FILES.delete(row.r2_key)));
+    await Promise.all(unusedRows.map(row => deleteMediaObject(env,row.file_id)));
     if (unusedRows.length) {
       await env.DB.batch(unusedRows.flatMap(row => [
         env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE id=? AND status='uploaded'").bind(row.id),
@@ -635,7 +635,7 @@ async function handle(request, env) {
     if (auth.response) return auth.response;
     const csrfError = requireCsrf(request, auth.user, headers);
     if (csrfError) return csrfError;
-    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    if (!env.MEDIA) return error("MEDIA_DB_NOT_CONFIGURED", "Не подключена вторая база D1 для файлов", 503, headers);
     const body = await readJson(request);
     const allowedTypes = ["image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","video/quicktime"];
     const name = typeof body?.fileName === "string" ? body.fileName.split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0,255) : "";
@@ -657,7 +657,7 @@ async function handle(request, env) {
     if (auth.response) return auth.response;
     const csrfError = requireCsrf(request, auth.user, headers);
     if (csrfError) return csrfError;
-    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    if (!env.MEDIA) return error("MEDIA_DB_NOT_CONFIGURED", "Не подключена вторая база D1 для файлов", 503, headers);
     const uploadId = decodeURIComponent(fileContentMatch[1]);
     const upload = await env.DB.prepare(
       "SELECT id,r2_key,original_name,declared_content_type,expected_size_bytes FROM file_uploads WHERE id=? AND uploader_user_id=? AND status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
@@ -674,20 +674,19 @@ async function handle(request, env) {
       await uploadStream.cancel();
       return error("FILE_SIGNATURE_MISMATCH", "Содержимое файла не соответствует заявленному типу", 400, headers);
     }
-    const object = await env.FILES.put(upload.r2_key, uploadStream, {
-      httpMetadata: { contentType: upload.declared_content_type },
-      customMetadata: { originalName: upload.original_name, uploadedBy: auth.user.id }
-    });
-    if (!object || object.size !== upload.expected_size_bytes) {
-      await env.FILES.delete(upload.r2_key);
-      await env.DB.prepare("UPDATE file_uploads SET status='failed',failure_code='SIZE_MISMATCH' WHERE id=? AND status='pending'").bind(uploadId).run();
-      return error("FILE_SIZE_MISMATCH", "Фактический размер файла не совпадает с заявленным", 400, headers);
-    }
     const fileId = id();
+    let object;
+    try {
+      object = await storeMediaObject(env,fileId,uploadStream,upload.expected_size_bytes,upload.declared_content_type);
+    } catch (err) {
+      await env.DB.prepare("UPDATE file_uploads SET status='failed',failure_code=? WHERE id=? AND status='pending'")
+        .bind(err?.message === "FILE_SIZE_MISMATCH" ? "SIZE_MISMATCH" : "MEDIA_STORAGE_FAILED",uploadId).run();
+      return error("MEDIA_STORAGE_FAILED","Не удалось сохранить файл во второй базе D1. Проверьте свободное место и повторите загрузку.",507,headers);
+    }
     const saved = await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO files(id,r2_key,original_name,content_type,size_bytes,uploaded_by) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM file_uploads WHERE id=? AND uploader_user_id=? AND status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
-      ).bind(fileId, upload.r2_key, upload.original_name, upload.declared_content_type, object.size, auth.user.id, uploadId, auth.user.id),
+      ).bind(fileId, "d1://" + fileId, upload.original_name, upload.declared_content_type, object.size, auth.user.id, uploadId, auth.user.id),
       env.DB.prepare(
         "UPDATE file_uploads SET status='uploaded',file_id=?,actual_content_type=?,actual_size_bytes=?,uploaded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND uploader_user_id=? AND status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
       ).bind(fileId, upload.declared_content_type, object.size, uploadId, auth.user.id)
@@ -705,13 +704,13 @@ async function handle(request, env) {
   if (fileContentGetMatch && method === "GET") {
     const auth = await requirePermission(request, env, "files.download", headers);
     if (auth.response) return auth.response;
-    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    if (!env.MEDIA) return error("MEDIA_DB_NOT_CONFIGURED", "Не подключена вторая база D1 для файлов", 503, headers);
     const fileId = decodeURIComponent(fileContentGetMatch[1]);
-    const file = await env.DB.prepare("SELECT id,r2_key,original_name,content_type,size_bytes FROM files WHERE id=?").bind(fileId).first();
+    const file = await env.DB.prepare("SELECT id,original_name,content_type,size_bytes FROM files WHERE id=?").bind(fileId).first();
     if (!file) return error("NOT_FOUND", "Файл не найден", 404, headers);
-    const object = await env.FILES.get(file.r2_key);
-    if (!object) return error("FILE_OBJECT_MISSING", "Файл отсутствует в хранилище", 404, headers);
-    return new Response(object.body, { status: 200, headers: {
+    const media = await env.MEDIA.prepare("SELECT chunk_count FROM media_objects WHERE file_id=?").bind(fileId).first();
+    if (!media) return error("FILE_OBJECT_MISSING", "Файл отсутствует во второй базе D1", 404, headers);
+    return new Response(mediaReadableStream(env,fileId,media.chunk_count), { status: 200, headers: {
       ...headers, "content-type": file.content_type, "content-length": String(file.size_bytes),
       "content-disposition": "inline; filename*=UTF-8''" + encodeURIComponent(file.original_name),
       "cache-control": "private, no-store", "x-content-type-options": "nosniff"
@@ -724,13 +723,13 @@ async function handle(request, env) {
     if (auth.response) return auth.response;
     const csrfError = requireCsrf(request, auth.user, headers);
     if (csrfError) return csrfError;
-    if (!env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    if (!env.MEDIA) return error("MEDIA_DB_NOT_CONFIGURED", "Не подключена вторая база D1 для файлов", 503, headers);
     const fileId = decodeURIComponent(fileMatch[1]);
-    const file = await env.DB.prepare("SELECT id,r2_key FROM files WHERE id=?").bind(fileId).first();
+    const file = await env.DB.prepare("SELECT id FROM files WHERE id=?").bind(fileId).first();
     if (!file) return error("NOT_FOUND", "Файл не найден", 404, headers);
     const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM materials WHERE file_id=?").bind(fileId).first();
     if (usage?.count) return error("FILE_IN_USE", "Файл используется материалом. Удалите или замените материал.", 409, headers);
-    await env.FILES.delete(file.r2_key);
+    await deleteMediaObject(env,fileId);
     await env.DB.batch([
       env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE file_id=?").bind(fileId),
       env.DB.prepare("DELETE FROM files WHERE id=?").bind(fileId)
@@ -817,7 +816,7 @@ async function handle(request, env) {
     const isImage = file.content_type.startsWith("image/"), isVideo = file.content_type.startsWith("video/");
     if ((placement === "feed" && !isImage) || (placement === "story" && materialType === "banner" && !isImage) ||
         (placement === "story" && materialType === "video" && !isVideo)) return error("FILE_FORMAT_MISMATCH", "Тип файла не соответствует выбранному формату размещения", 400, headers);
-    if (current.file_id && current.file_id !== fileId && !env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    if (current.file_id && current.file_id !== fileId && !env.MEDIA) return error("MEDIA_DB_NOT_CONFIGURED", "Не подключена вторая база D1 для файлов", 503, headers);
     await env.DB.batch([
       env.DB.prepare("UPDATE materials SET scheduled_date=?,project_id=?,placement=?,material_type=?,ad_text=?,file_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
         .bind(date, projectId, placement, materialType, adText, fileId, materialId),
@@ -831,9 +830,9 @@ async function handle(request, env) {
     if (current.file_id && current.file_id !== fileId) {
       const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM materials WHERE file_id=?").bind(current.file_id).first();
       if (!usage?.count) {
-        const oldFile = await env.DB.prepare("SELECT id,r2_key FROM files WHERE id=?").bind(current.file_id).first();
+        const oldFile = await env.DB.prepare("SELECT id FROM files WHERE id=?").bind(current.file_id).first();
         if (oldFile) {
-          await env.FILES.delete(oldFile.r2_key);
+          await deleteMediaObject(env,current.file_id);
           await env.DB.batch([
             env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE file_id=?").bind(current.file_id),
             env.DB.prepare("DELETE FROM files WHERE id=?").bind(current.file_id)
@@ -852,13 +851,13 @@ async function handle(request, env) {
     const materialId = decodeURIComponent(materialMatch[1]);
     const current = await env.DB.prepare("SELECT id,file_id FROM materials WHERE id=?").bind(materialId).first();
     if (!current) return error("NOT_FOUND", "Материал не найден", 404, headers);
-    if (current.file_id && !env.FILES) return error("R2_NOT_CONFIGURED", "Не настроено файловое хранилище R2", 503, headers);
+    if (current.file_id && !env.MEDIA) return error("MEDIA_DB_NOT_CONFIGURED", "Не подключена вторая база D1 для файлов", 503, headers);
     await env.DB.prepare("DELETE FROM materials WHERE id=?").bind(materialId).run();
     if (current.file_id) {
       const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM materials WHERE file_id=?").bind(current.file_id).first();
       if (!usage?.count) {
-        const file = await env.DB.prepare("SELECT id,r2_key FROM files WHERE id=?").bind(current.file_id).first();
-        if (file && env.FILES) await env.FILES.delete(file.r2_key);
+        const file = await env.DB.prepare("SELECT id FROM files WHERE id=?").bind(current.file_id).first();
+        if (file && env.MEDIA) await deleteMediaObject(env,current.file_id);
         if (file) await env.DB.batch([
           env.DB.prepare("UPDATE file_uploads SET status='deleting',file_id=NULL WHERE file_id=?").bind(current.file_id),
           env.DB.prepare("DELETE FROM files WHERE id=?").bind(current.file_id)
