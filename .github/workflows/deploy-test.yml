@@ -19,6 +19,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       D1_TEST_DATABASE_ID: ${{ secrets.D1_TEST_DATABASE_ID }}
+      D1_MEDIA_TEST_DATABASE_ID: ${{ secrets.D1_MEDIA_TEST_DATABASE_ID }}
       APP_ORIGIN_TEST: ${{ vars.APP_ORIGIN_TEST }}
       BOOTSTRAP_SECRET: ${{ secrets.BOOTSTRAP_SECRET }}
       RATE_LIMIT_SECRET: ${{ secrets.RATE_LIMIT_SECRET }}
@@ -40,6 +41,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$D1_TEST_DATABASE_ID"
+          test -n "$D1_MEDIA_TEST_DATABASE_ID"
           test -n "$APP_ORIGIN_TEST"
           test -n "$BOOTSTRAP_SECRET"
           test -n "$RATE_LIMIT_SECRET"
@@ -50,6 +52,7 @@ jobs:
           source = pathlib.Path("backend/wrangler.test.toml.example").read_text()
           origin = os.environ["APP_ORIGIN_TEST"].rstrip("/")
           source = source.replace("REPLACE_WITH_TEST_D1_DATABASE_ID", os.environ["D1_TEST_DATABASE_ID"])
+          source = source.replace("REPLACE_WITH_TEST_MEDIA_D1_DATABASE_ID", os.environ["D1_MEDIA_TEST_DATABASE_ID"])
           source = source.replace("https://REPLACE_WITH_TEST_PAGES_DOMAIN", origin)
           if os.environ.get("ENABLE_CRON", "false").lower() != "true":
               source = re.sub(r"\n\[triggers\]\ncrons = \[\"\* \* \* \* \*\"\]\n?", "\n", source)
@@ -62,6 +65,8 @@ jobs:
           PY
       - name: Initialize isolated test D1 schema
         run: wrangler d1 execute matsuo-add-planner-test --remote --file=backend/test-base-schema.sql --config backend/wrangler.test.toml
+      - name: Initialize isolated test media D1 schema
+        run: wrangler d1 execute matsuo-add-planner-media-test --remote --file=backend/media-schema.sql --config backend/wrangler.test.toml
       - name: Apply migrations 0002–0009 to test D1
         run: wrangler d1 migrations apply matsuo-add-planner-test --remote --config backend/wrangler.test.toml
       - name: Deploy isolated test Worker
