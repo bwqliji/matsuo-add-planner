@@ -1,25 +1,26 @@
-# TEMPLATE ONLY — do not deploy before replacing the D1 ID and reviewing settings.
-name = "matsuo-add-planner-api-test"
+# Main deployment template. Keep both database IDs private to your Cloudflare account.
+name = "matsuo-add-planner-api"
 main = "src/worker.js"
 compatibility_date = "2026-12-04"
+compatibility_flags = ["nodejs_compat"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "matsuo-add-planner-test"
-database_id = "REPLACE_WITH_TEST_D1_DATABASE_ID"
+database_name = "matsuo-add-planner"
+database_id = "REPLACE_WITH_MAIN_D1_DATABASE_ID"
+migrations_dir = "migrations"
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "matsuo-add-planner-files-test"
+[[d1_databases]]
+binding = "MEDIA"
+database_name = "matsuo-add-planner-media"
+database_id = "REPLACE_WITH_MEDIA_D1_DATABASE_ID"
 
 [vars]
 APP_ORIGIN = "https://REPLACE_WITH_PAGES_DOMAIN"
 COOKIE_SAMESITE = "Lax"
 
-# Keep BOOTSTRAP_SECRET and RATE_LIMIT_SECRET out of this file.
-# Add them only as encrypted Worker Secrets in Cloudflare Dashboard.
-# Do not enable Cron until migrations and reminder generation pass on test D1.
-
+# BOOTSTRAP_SECRET and RATE_LIMIT_SECRET must be encrypted Worker Secrets.
+# Do not configure R2. Media files are stored in the separate MEDIA D1 database.
+# Enable the minute Cron only after the main database migrations are applied.
 [triggers]
-# Minute cadence is required for per-user reminder times and the 06:00 Moscow workday close.
 crons = ["* * * * *"]
