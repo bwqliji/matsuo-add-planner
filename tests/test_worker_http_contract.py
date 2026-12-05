@@ -237,14 +237,15 @@ class WorkerHttpContractTests(unittest.TestCase):
     def test_worker_configuration_template_has_relative_entrypoint_and_bindings(self):
         config = tomllib.loads((ROOT / "backend" / "wrangler.toml.example").read_text(encoding="utf-8"))
         self.assertEqual(config["main"], "src/worker.js")
-        self.assertEqual(config["d1_databases"][0]["binding"], "DB")
-        self.assertEqual(config["r2_buckets"][0]["binding"], "FILES")
+        self.assertEqual([item["binding"] for item in config["d1_databases"]], ["DB", "MEDIA"])
+        self.assertEqual(config["d1_databases"][0]["database_name"], "matsuo-add-planner")
+        self.assertEqual(config["d1_databases"][1]["database_name"], "matsuo-add-planner-media")
         self.assertEqual(config["triggers"]["crons"], ["* * * * *"])
         test_config = tomllib.loads((ROOT / "backend" / "wrangler.test.toml.example").read_text(encoding="utf-8"))
         self.assertEqual(test_config["name"], "matsuo-add-planner-api-test")
         self.assertEqual(test_config["main"], "src/worker.js")
-        self.assertEqual(test_config["d1_databases"][0]["binding"], "DB")
-        self.assertEqual(test_config["r2_buckets"][0]["bucket_name"], "matsuo-add-planner-files-test")
+        self.assertEqual([item["binding"] for item in test_config["d1_databases"]], ["DB", "MEDIA"])
+        self.assertEqual(test_config["d1_databases"][1]["database_name"], "matsuo-add-planner-media-test")
 
     def test_mailing_done_marker_is_server_synced_and_distinct_from_workday_close(self):
         source = WORKER.read_text(encoding="utf-8")
