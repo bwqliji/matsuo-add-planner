@@ -13,6 +13,7 @@ MIGRATION_0006 = ROOT / "backend" / "migrations" / "0006_material_dates.sql"
 MIGRATION_0007 = ROOT / "backend" / "migrations" / "0007_telegram_linking.sql"
 MIGRATION_0008 = ROOT / "backend" / "migrations" / "0008_schedule_slot_order.sql"
 MIGRATION_0009 = ROOT / "backend" / "migrations" / "0009_workday_mailing_marks.sql"
+MEDIA_SCHEMA = ROOT / "backend" / "media-schema.sql"
 
 RATE_LIMIT_UPSERT = """
 INSERT INTO login_rate_limits(bucket_key,window_started_at,attempts,blocked_until,updated_at)
@@ -91,6 +92,28 @@ class SchemaMigrationTests(unittest.TestCase):
         self.assertIn("scheduled_date", columns)
         indexes = {row[1] for row in self.db.execute("PRAGMA index_list(materials)")}
         self.assertIn("idx_materials_scheduled_date", indexes)
+
+
+    def test_separate_media_database_schema_stores_chunked_blobs(self):
+        media_db = sqlite3.connect(":memory:")
+        try:
+            media_db.executescript(MEDIA_SCHEMA.read_text(encoding="utf-8"))
+            tables = {row[0] for row in media_db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertTrue({"media_objects", "media_chunks"}.issubset(tables))
+            media_db.execute(
+                "INSERT INTO media_objects(file_id,total_size,content_type,chunk_count) VALUES(?,?,?,?)",
+                ("media-1", 3, "image/png", 1),
+            )
+            media_db.execute(
+                "INSERT INTO media_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)",
+                ("media-1", 0, sqlite3.Binary(b"abc")),
+            )
+            self.assertEqual(
+                media_db.execute("SELECT chunk_data FROM media_chunks WHERE file_id='media-1'").fetchone()[0],
+                b"abc",
+            )
+        finally:
+            media_db.close()
 
     def test_base_schema_and_seed_data(self):
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
