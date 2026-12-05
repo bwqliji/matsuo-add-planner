@@ -692,7 +692,7 @@ async function handle(request, env) {
       ).bind(fileId, upload.declared_content_type, object.size, uploadId, auth.user.id)
     ]);
     if (!saved[0]?.meta?.changes || !saved[1]?.meta?.changes) {
-      await env.FILES.delete(upload.r2_key);
+      await deleteMediaObject(env,fileId);
       await env.DB.prepare("UPDATE file_uploads SET status='failed',failure_code='UPLOAD_RACE' WHERE id=? AND status='pending'").bind(uploadId).run();
       return error("UPLOAD_CONFLICT", "Загрузка уже завершилась или была отменена", 409, headers);
     }
