@@ -249,16 +249,36 @@ function rotationDayIndex(date) {
   return ((offset % ROTATION_TEMPLATE.length) + ROTATION_TEMPLATE.length) % ROTATION_TEMPLATE.length;
 }
 
-async function sendTelegramMessage(env, chatId, message) {
+async function sendTelegramMessage(env, chatId, message, replyMarkup = null) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_NOT_CONFIGURED");
+  const body = { chat_id: chatId, text: message, disable_web_page_preview: true };
+  if (replyMarkup) body.reply_markup = replyMarkup;
   const result = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text: message, disable_web_page_preview: true })
+    body: JSON.stringify(body)
   });
   const payload = await result.json().catch(() => ({}));
   if (!result.ok || !payload.ok) throw new Error("TELEGRAM_DELIVERY_FAILED");
   return payload.result;
+}
+async function answerTelegramCallback(env, callbackId, message) {
+  const result = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/answerCallbackQuery", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ callback_query_id: callbackId, text: message, show_alert: false })
+  });
+  const payload = await result.json().catch(() => ({}));
+  if (!result.ok || !payload.ok) throw new Error("TELEGRAM_CALLBACK_FAILED");
+}
+async function clearTelegramReminderButtons(env, chatId, messageId) {
+  const result = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/editMessageReplyMarkup", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } })
+  });
+  const payload = await result.json().catch(() => ({}));
+  if (!result.ok || !payload.ok) throw new Error("TELEGRAM_KEYBOARD_UPDATE_FAILED");
 }
 async function deliverTelegramReminders(env) {
   if (!env.TELEGRAM_BOT_TOKEN) return { sent: 0, skipped: "bot-token-not-configured" };
@@ -288,10 +308,22 @@ async function deliverTelegramReminders(env) {
         "• " + item.project + " — " + (item.placement === "story" ? "Stories" : "Feed") + " — " + item.materialType
       );
       const reminderTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(reminder.scheduled_at));
-      const message = "Напоминание о рекламе · " + (rows.results[0].date || "сегодня") + " · " + reminderTime + " МСК\n\n" +
+      const message = "🌸 MATSUO ADD PLANNER\n\nНапоминание о рекламе · " + (rows.results[0].date || "сегодня") + " · " + reminderTime + " МСК\n\n" +
         "Ответственный: " + reminder.userName + "\n" + lines.join("\n") +
-        "\n\nОткройте MATSUO ADD PLANNER и вручную отметьте публикацию.";
-      await sendTelegramMessage(env, reminder.telegram_id, message.slice(0, 3900));
+        "\n\nПосле публикации отметьте её в планере вручную.\n\nЕсли нужно больше времени, выберите срок переноса:";
+      const keyboard = {
+        inline_keyboard: [
+          [
+            { text: "⏱ 5 минут", callback_data: "reminder_snooze:" + reminder.id + ":5" },
+            { text: "15 минут", callback_data: "reminder_snooze:" + reminder.id + ":15" }
+          ],
+          [
+            { text: "30 минут", callback_data: "reminder_snooze:" + reminder.id + ":30" },
+            { text: "1 час", callback_data: "reminder_snooze:" + reminder.id + ":60" }
+          ]
+        ]
+      };
+      await sendTelegramMessage(env, reminder.telegram_id, message.slice(0, 3900), keyboard);
       await env.DB.prepare("UPDATE reminders SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
       sent++;
     } catch (error) {
@@ -1114,6 +1146,52 @@ async function handle(request, env) {
       return error("UNAUTHORIZED", "Недействительный webhook secret", 401, headers);
     }
     const update = await readJson(request);
+    const callback = update?.callback_query;
+    if (callback?.id && callback?.from?.id && callback?.message?.chat?.id && typeof callback.data === "string") {
+      const callbackChat = callback.message.chat;
+      if (callbackChat.type !== "private") {
+        await answerTelegramCallback(env, callback.id, "Действие доступно только в личном чате с ботом.");
+        return response({ ok: true }, 200, headers);
+      }
+      const match = callback.data.match(/^reminder_snooze:([A-Za-z0-9_-]{1,48}):(5|15|30|60)$/);
+      if (!match) {
+        await answerTelegramCallback(env, callback.id, "Эта кнопка больше недоступна.");
+        return response({ ok: true }, 200, headers);
+      }
+      const telegramId = String(callback.from.id);
+      const chatId = String(callbackChat.id);
+      const linked = await env.DB.prepare("SELECT user_id FROM telegram_accounts WHERE telegram_id=?")
+        .bind(telegramId).first();
+      if (!linked) {
+        await answerTelegramCallback(env, callback.id, "Сначала привяжите Telegram к своему аккаунту планера.");
+        return response({ ok: true }, 200, headers);
+      }
+      const reminderId = match[1];
+      const minutes = Number(match[2]);
+      const reminder = await env.DB.prepare("SELECT id,status FROM reminders WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
+        .bind(reminderId, linked.user_id).first();
+      if (!reminder) {
+        await answerTelegramCallback(env, callback.id, "Напоминание уже закрыто или недоступно.");
+        await clearTelegramReminderButtons(env, chatId, callback.message.message_id);
+        return response({ ok: true }, 200, headers);
+      }
+      const snoozeUntil = new Date(Date.now() + minutes * 60000).toISOString();
+      const saved = await env.DB.batch([
+        env.DB.prepare("UPDATE reminders SET scheduled_at=?,status='pending',sent_at=NULL WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
+          .bind(snoozeUntil, reminderId, linked.user_id),
+        env.DB.prepare("INSERT INTO reminder_snoozes(id,reminder_id,user_id,snooze_until) SELECT ?,?,?,? WHERE changes()=1")
+          .bind(id(), reminderId, linked.user_id, snoozeUntil)
+      ]);
+      if (!saved[0]?.meta?.changes) {
+        await answerTelegramCallback(env, callback.id, "Не удалось перенести напоминание. Возможно, оно уже закрыто.");
+        return response({ ok: true }, 200, headers);
+      }
+      await audit(env.DB, linked.user_id, "reminder.snooze", "reminder", reminderId, { minutes, snoozeUntil, source: "telegram" });
+      await answerTelegramCallback(env, callback.id, "Отложено на " + (minutes === 60 ? "1 час" : minutes + " мин."));
+      await clearTelegramReminderButtons(env, chatId, callback.message.message_id);
+      await sendTelegramMessage(env, chatId, "🌸 Напоминание перенесено на " + (minutes === 60 ? "1 час" : minutes + " мин.") + ". Время повтора будет рассчитано автоматически.");
+      return response({ ok: true }, 200, headers);
+    }
     const message = update?.message;
     if (!message?.from?.id || !message?.chat?.id || typeof message.text !== "string") {
       return response({ ok: true }, 200, headers);
