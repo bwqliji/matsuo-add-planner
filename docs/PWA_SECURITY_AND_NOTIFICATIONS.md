@@ -6,19 +6,27 @@ Updated: 2026-12-10
 - Web app manifest with standalone display, Russian metadata and graphite, dark-wine and antique-gold Japanese heritage brand colors.
 - Application icons in SVG format.
 - Service worker registration and an install button shown only when the browser exposes the install prompt.
-- Service worker caches only the public application shell. Requests under /api/ are never cached; authenticated API responses and user data must remain network-only.
-- Push event and notification-click handlers are present in the service worker. They display notifications received by the browser; this alone does not subscribe a user or send push messages.
+- Service worker caches only the public application shell. Requests under /api/ are never cached; authenticated API responses and user data remain network-only.
+- Push event and notification-click handlers are present in the service worker.
+- A per-device notification settings panel is present in the signed-in app. It checks browser support, requests permission only after a user action, creates a PushSubscription, and supports disabling the subscription on this device.
+- Worker endpoints expose the configured VAPID public key and manage authenticated per-user subscriptions with CSRF protection.
+- Migration 0010 adds a private D1 table for endpoint and encryption-key material. The subscription table is not included in public exports.
 - Baseline Cloudflare Pages security headers: MIME sniffing protection, frame denial, strict referrer policy, restrictive unused-device permissions, HSTS, and no-cache for the service worker/manifest.
 
 ## Important: push delivery is not complete yet
-A working notification channel requires all of the following before the Telegram delivery path can be retired:
-1. Add a D1 table for browser push subscriptions, with user ownership, endpoint uniqueness, timestamps, and revocation.
-2. Implement authenticated subscribe/unsubscribe endpoints with CSRF and same-origin checks.
-3. Generate and store VAPID keys only as Cloudflare Worker secrets. Never commit private keys or put them in the browser bundle.
-4. Implement Web Push encryption and VAPID authorization in the Worker, with expired/invalid endpoint cleanup and safe retry behavior.
-5. Add an explicit user-gesture permission flow in the app, subscription lifecycle handling, and a visible status for denied/unsupported permissions.
-6. Change the reminder Cron delivery from Telegram to push, while preserving the in-app reminder center and Moscow-time schedule.
-7. Test on a real Android device with the app installed, including locked screen, app closed, snooze, logout, revoked permission, and offline/reconnect scenarios.
+The current work stores device subscriptions; it does not yet send Web Push messages. A working notification channel still requires:
+1. Generate a VAPID key pair. Keep the private key only as a Cloudflare Worker Secret; expose the public key as a Worker variable. Never commit either key to the repository.
+2. Implement Web Push payload encryption (ECDH, HKDF and AES-GCM) and VAPID authorization in the Worker.
+3. Add delivery from the reminder Cron, including expired/invalid endpoint cleanup, safe retry behavior and idempotent reminder claiming.
+4. Test on a real Android device with the PWA installed, including locked screen, app closed, snooze, logout, revoked permission, and offline/reconnect scenarios.
+5. Only after end-to-end push delivery is verified should the Telegram delivery path be retired.
+
+## API
+- GET /api/v1/push/public-key — reports whether the public VAPID key is configured and returns it when valid.
+- GET /api/v1/push/subscriptions — reports the signed-in user's registered device count.
+- POST /api/v1/push/subscriptions — stores a subscription for the signed-in user; requires CSRF and a configured public key.
+- DELETE /api/v1/push/subscriptions — removes the specified endpoint for the signed-in user; requires CSRF.
+- D1 migration: backend/migrations/0010_web_push_subscriptions.sql.
 
 ## Security requirements
 - Publish only over HTTPS on the official Cloudflare Pages/custom domain.
@@ -29,4 +37,4 @@ A working notification channel requires all of the following before the Telegram
 - Do not claim that any software is absolutely virus-proof. Reduce risk through trusted HTTPS delivery, controlled dependencies, updates, and security testing.
 
 ## Deployment status
-The PWA foundation is committed to the repository but is not yet deployed or verified on a real device. Push sending and subscription endpoints are not implemented yet. Do not tell users that phone push notifications are already operational.
+The PWA and subscription-management foundation are committed but not deployed or verified on a real device. VAPID keys are not configured, Web Push sending is not implemented, and Android push delivery is not operational. Do not tell users that phone push notifications are already working.
