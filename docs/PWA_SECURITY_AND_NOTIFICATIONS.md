@@ -3,7 +3,7 @@
 Updated: 2026-12-10
 
 ## Implemented in the PWA foundation
-- Web app manifest with standalone display, Russian metadata and dusty-rose Japanese brand colors.
+- Web app manifest with standalone display, Russian metadata and graphite, dark-wine and antique-gold Japanese heritage brand colors.
 - Application icons in SVG format.
 - Service worker registration and an install button shown only when the browser exposes the install prompt.
 - Service worker caches only the public application shell. Requests under /api/ are never cached; authenticated API responses and user data must remain network-only.
