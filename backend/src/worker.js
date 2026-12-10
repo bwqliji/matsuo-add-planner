@@ -573,7 +573,9 @@ async function handle(request, env) {
     const authKey = body?.subscription?.keys?.auth;
     let parsedEndpoint;
     try { parsedEndpoint = new URL(endpoint); } catch { return error("INVALID_SUBSCRIPTION", "Некорректный адрес push-подписки", 400, headers); }
-    if (parsedEndpoint.protocol !== "https:" || endpoint.length > 2048 ||
+    const pushHostAllowed = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com", "wns.windows.com"].some(host => parsedEndpoint.hostname === host || parsedEndpoint.hostname.endsWith("." + host));
+    if (parsedEndpoint.protocol !== "https:" || parsedEndpoint.username || parsedEndpoint.password ||
+        (parsedEndpoint.port && parsedEndpoint.port !== "443") || !pushHostAllowed || endpoint.length > 2048 ||
         typeof p256dh !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(p256dh) ||
         typeof authKey !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(authKey)) {
       return error("INVALID_SUBSCRIPTION", "Данные push-подписки не прошли проверку", 400, headers);
