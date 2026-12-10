@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#120d11">
 <meta name="description" content="MATSUO ADD PLANNER — календарь рекламных публикаций сети Matsuo">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="./icons/app-192.svg" type="image/svg+xml">
 <title>MATSUO ADD PLANNER</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -943,5 +948,44 @@ $('#reminderList').addEventListener('click',async event=>{
 async function init(){await restore();view=new Date(selected.getFullYear(),selected.getMonth(),1);renderCalendar();renderDetail();renderReminderSettings();await connectAccount()}
 init();
 </script>
+
+<script>
+/* MATSUO PWA: безопасная установка и обновление оболочки приложения. */
+(() => {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js', { scope: './' })
+      .then(registration => registration.update().catch(() => {}))
+      .catch(() => {});
+  });
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+    let button = document.getElementById('pwaInstallButton');
+    if (!button) {
+      button = document.createElement('button');
+      button.id = 'pwaInstallButton';
+      button.className = 'primary';
+      button.type = 'button';
+      button.textContent = 'Установить приложение';
+      button.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:1000;box-shadow:0 8px 28px #000b';
+      document.body.appendChild(button);
+      button.addEventListener('click', async () => {
+        if (!installPrompt) return;
+        installPrompt.prompt();
+        await installPrompt.userChoice.catch(() => null);
+        installPrompt = null;
+        button.remove();
+      });
+    }
+  });
+  window.addEventListener('appinstalled', () => {
+    document.getElementById('pwaInstallButton')?.remove();
+    installPrompt = null;
+  });
+})();
+</script>
+
 </body>
 </html>
