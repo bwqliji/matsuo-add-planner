@@ -549,6 +549,56 @@ async function handle(request, env) {
       csrfToken: user.csrfToken
     }, 200, headers);
   }
+  if (path === "/api/v1/push/public-key" && method === "GET") {
+    const configured = typeof env.VAPID_PUBLIC_KEY === "string" && /^[A-Za-z0-9_-]{80,120}$/.test(env.VAPID_PUBLIC_KEY);
+    return response({ ok: true, configured, publicKey: configured ? env.VAPID_PUBLIC_KEY : null }, 200, headers);
+  }
+  if (path === "/api/v1/push/subscriptions" && method === "GET") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM user_push_subscriptions WHERE user_id=?").bind(auth.user.id).first();
+    return response({ ok: true, subscribed: (row?.count || 0) > 0, devices: row?.count || 0 }, 200, headers);
+  }
+  if (path === "/api/v1/push/subscriptions" && method === "POST") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    if (typeof env.VAPID_PUBLIC_KEY !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(env.VAPID_PUBLIC_KEY)) {
+      return error("PUSH_NOT_CONFIGURED", "Push-уведомления ещё не настроены на сервере", 503, headers);
+    }
+    const body = await readJson(request);
+    const endpoint = body?.subscription?.endpoint;
+    const p256dh = body?.subscription?.keys?.p256dh;
+    const authKey = body?.subscription?.keys?.auth;
+    let parsedEndpoint;
+    try { parsedEndpoint = new URL(endpoint); } catch { return error("INVALID_SUBSCRIPTION", "Некорректный адрес push-подписки", 400, headers); }
+    if (parsedEndpoint.protocol !== "https:" || endpoint.length > 2048 ||
+        typeof p256dh !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(p256dh) ||
+        typeof authKey !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(authKey)) {
+      return error("INVALID_SUBSCRIPTION", "Данные push-подписки не прошли проверку", 400, headers);
+    }
+    const expirationTime = body.subscription.expirationTime;
+    await env.DB.prepare(
+      "INSERT INTO user_push_subscriptions(id,user_id,endpoint,p256dh,auth_key,expiration_time,user_agent,updated_at) VALUES(?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth_key=excluded.auth_key,expiration_time=excluded.expiration_time,user_agent=excluded.user_agent,updated_at=excluded.updated_at"
+    ).bind(id(), auth.user.id, endpoint, p256dh, authKey,
+      Number.isFinite(expirationTime) ? expirationTime : null,
+      (request.headers.get("User-Agent") || "").slice(0, 300)).run();
+    await audit(env.DB, auth.user.id, "push.subscription_added", "push_subscription", null, { endpointHost: parsedEndpoint.host });
+    return response({ ok: true, subscribed: true }, 201, headers);
+  }
+  if (path === "/api/v1/push/subscriptions" && method === "DELETE") {
+    const auth = await requireUser(request, env, headers);
+    if (auth.response) return auth.response;
+    const csrfError = requireCsrf(request, auth.user, headers);
+    if (csrfError) return csrfError;
+    const body = await readJson(request);
+    const endpoint = body?.endpoint;
+    if (typeof endpoint !== "string" || endpoint.length > 2048) return error("VALIDATION_ERROR", "Укажите адрес push-подписки", 400, headers);
+    await env.DB.prepare("DELETE FROM user_push_subscriptions WHERE user_id=? AND endpoint=?").bind(auth.user.id, endpoint).run();
+    await audit(env.DB, auth.user.id, "push.subscription_removed", "push_subscription", null);
+    return response({ ok: true }, 200, headers);
+  }
   if (path === "/api/v1/reminder-settings/me" && method === "GET") {
     const auth = await requireUser(request, env, headers);
     if (auth.response) return auth.response;
