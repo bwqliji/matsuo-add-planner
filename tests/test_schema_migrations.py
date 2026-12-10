@@ -13,6 +13,7 @@ MIGRATION_0006 = ROOT / "backend" / "migrations" / "0006_material_dates.sql"
 MIGRATION_0007 = ROOT / "backend" / "migrations" / "0007_telegram_linking.sql"
 MIGRATION_0008 = ROOT / "backend" / "migrations" / "0008_schedule_slot_order.sql"
 MIGRATION_0009 = ROOT / "backend" / "migrations" / "0009_workday_mailing_marks.sql"
+MIGRATION_0010 = ROOT / "backend" / "migrations" / "0010_web_push_subscriptions.sql"
 MEDIA_SCHEMA = ROOT / "backend" / "media-schema.sql"
 
 RATE_LIMIT_UPSERT = """
@@ -47,6 +48,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.db.executescript(MIGRATION_0007.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0008.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION_0009.read_text(encoding="utf-8"))
+        self.db.executescript(MIGRATION_0010.read_text(encoding="utf-8"))
 
     def test_archive_query_matches_the_full_migrated_schema(self):
         self.apply_all_migrations()
@@ -65,6 +67,26 @@ class SchemaMigrationTests(unittest.TestCase):
         for sql in queries:
             with self.subTest(sql=sql[:80]):
                 self.db.execute(sql + " LIMIT 1").fetchall()
+    def test_web_push_migration_creates_private_per_user_device_subscriptions(self):
+        self.apply_all_migrations()
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(user_push_subscriptions)")}
+        self.assertTrue({"id", "user_id", "endpoint", "p256dh", "auth_key", "expiration_time", "user_agent", "updated_at"}.issubset(columns))
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt) VALUES(?,?,?,?,?)",
+            ("push-user", "push-user", "Push User", "hash", "salt"),
+        )
+        self.db.execute(
+            "INSERT INTO user_push_subscriptions(id,user_id,endpoint,p256dh,auth_key) VALUES(?,?,?,?,?)",
+            ("push-1", "push-user", "https://fcm.googleapis.com/send/device-1", "public-key", "auth-secret"),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO user_push_subscriptions(id,user_id,endpoint,p256dh,auth_key) VALUES(?,?,?,?,?)",
+                ("push-2", "push-user", "https://fcm.googleapis.com/send/device-1", "public-key", "auth-secret"),
+            )
+        self.db.execute("DELETE FROM users WHERE id='push-user'")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM user_push_subscriptions").fetchone()[0], 0)
+
     def test_workday_mailing_marker_migration_creates_server_table(self):
         self.apply_all_migrations()
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(workday_mailing_marks)")}
