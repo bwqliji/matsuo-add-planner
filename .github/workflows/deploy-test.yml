@@ -67,7 +67,7 @@ jobs:
         run: wrangler d1 execute matsuo-add-planner-test --remote --file=backend/test-base-schema.sql --config backend/wrangler.test.toml
       - name: Initialize isolated test media D1 schema
         run: wrangler d1 execute matsuo-add-planner-media-test --remote --file=backend/media-schema.sql --config backend/wrangler.test.toml
-      - name: Apply migrations 0002–0009 to test D1
+      - name: Apply migrations 0002–0010 to test D1
         run: wrangler d1 migrations apply matsuo-add-planner-test --remote --config backend/wrangler.test.toml
       - name: Deploy isolated test Worker
         run: wrangler deploy --config backend/wrangler.test.toml
