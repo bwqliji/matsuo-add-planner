@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../backend/src/worker.js", import.meta.url), "utf8");
-const workerWithoutImports = worker.replace(/^import \\{ sendWebPush \\} from "\\.\\/web-push\\.js";\\n/m, "");
+const workerWithoutImports = worker.split("\n").filter(line => !line.startsWith('import { sendWebPush }')).join("\n");
 const instrumented = workerWithoutImports.replace(
   "export default {",
   "export { ROTATION_TEMPLATE, rotationDayIndex };\nexport default {"
 );
-assert.notEqual(instrumented, worker, "Worker export hook must be found");
+assert.notEqual(instrumented, workerWithoutImports, "Worker export hook must be found");
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(instrumented).toString("base64");
 const { ROTATION_TEMPLATE, rotationDayIndex } = await import(moduleUrl);
 
