@@ -828,11 +828,12 @@ async function loadPushSettings(){
   state.textContent='Браузер не поддерживает push-уведомления';enable.disabled=true;disable.hidden=true;return
  }
  try{
-  const [config,subscriptionState,registration]=await Promise.all([
-   apiRequest('/push/public-key'),apiRequest('/push/subscriptions'),navigator.serviceWorker.ready
+  const [config,registration]=await Promise.all([
+   apiRequest('/push/public-key'),navigator.serviceWorker.ready
   ]);
   const local=await registration.pushManager.getSubscription();
-  const active=!!local&&!!subscriptionState.subscribed;
+  const subscriptionState=await apiRequest('/push/subscriptions'+(local?'?endpoint='+encodeURIComponent(local.endpoint):''));
+  const active=!!local&&!!subscriptionState.currentDeviceSubscribed;
   state.textContent=!config.configured?'Ожидает настройки сервера':active?'Уведомления включены на этом устройстве':local?'Подписка устройства найдена — требуется синхронизация':'Уведомления пока выключены';
   enable.disabled=!config.configured||active;
   disable.hidden=!local;
