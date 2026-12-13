@@ -1,3 +1,4 @@
+import { sendWebPush } from "./web-push.js";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const PASSWORD_ITERATIONS = 310000;
 const SESSION_DAYS = 7;
@@ -333,6 +334,72 @@ async function deliverTelegramReminders(env) {
   }
   return { sent, failed };
 }
+async function deliverWebPushReminders(env) {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return { sent: 0, skipped: "vapid-not-configured" };
+  const due = await env.DB.prepare(
+    "SELECT r.id,r.user_id,r.schedule_item_id,r.scheduled_at,u.display_name AS userName FROM reminders r JOIN users u ON u.id=r.user_id AND u.is_active=1 LEFT JOIN user_reminder_preferences pref ON pref.user_id=r.user_id WHERE COALESCE(pref.enabled,1)=1 AND r.status IN ('pending','snoozed') AND (r.sent_at IS NULL OR (r.sent_at LIKE 'sending|%' AND substr(r.sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND EXISTS (SELECT 1 FROM user_push_subscriptions ps WHERE ps.user_id=r.user_id) ORDER BY r.scheduled_at LIMIT 50"
+  ).all();
+  let sent = 0, failed = 0, expired = 0;
+  for (const reminder of due.results || []) {
+    const claim = await env.DB.prepare(
+      "UPDATE reminders SET sent_at='sending|' || strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (sent_at IS NULL OR (sent_at LIKE 'sending|%' AND substr(sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND status IN ('pending','snoozed')"
+    ).bind(reminder.id).run();
+    if (!claim.meta?.changes) continue;
+    try {
+      let rows = await env.DB.prepare(
+        "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType FROM reminder_items ri JOIN schedule_items s ON s.id=ri.schedule_item_id JOIN projects p ON p.id=s.project_id WHERE ri.reminder_id=? AND s.status IN ('assigned','transferred') ORDER BY s.placement,p.name"
+      ).bind(reminder.id).all();
+      if (!(rows.results || []).length && reminder.schedule_item_id) {
+        rows = await env.DB.prepare(
+          "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.id=? AND s.status IN ('assigned','transferred')"
+        ).bind(reminder.schedule_item_id).all();
+      }
+      if (!(rows.results || []).length) {
+        await env.DB.prepare("UPDATE reminders SET status='cancelled',sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
+        continue;
+      }
+      const lines = rows.results.map(item =>
+        "• " + item.project + " — " + (item.placement === "story" ? "Stories" : "Лента") + " — " + item.materialType
+      );
+      const reminderTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(reminder.scheduled_at));
+      const body = "Реклама сегодня · " + (rows.results[0].date || "сегодня") + " · " + reminderTime + " МСК\n" +
+        "Ответственный: " + reminder.userName + "\n" + lines.join("\n") +
+        "\nПосле публикации отметьте её в планере.";
+      const subscriptions = await env.DB.prepare(
+        "SELECT id,endpoint,p256dh,auth_key FROM user_push_subscriptions WHERE user_id=?"
+      ).bind(reminder.user_id).all();
+      let delivered = 0;
+      for (const subscription of subscriptions.results || []) {
+        const result = await sendWebPush(subscription, {
+          title: "MATSUO ADD PLANNER",
+          body: body.slice(0, 1800),
+          tag: "matsuo-reminder-" + reminder.id,
+          url: "/"
+        }, env);
+        if (result.status === 404 || result.status === 410) {
+          await env.DB.prepare("DELETE FROM user_push_subscriptions WHERE id=?").bind(subscription.id).run();
+          expired++;
+        } else if (result.ok) {
+          delivered++;
+        } else {
+          failed++;
+        }
+      }
+      if (delivered > 0) {
+        await env.DB.prepare("UPDATE reminders SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
+        sent++;
+      } else {
+        await env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
+        failed++;
+      }
+    } catch (cause) {
+      await env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
+      failed++;
+    }
+  }
+  return { sent, failed, expired };
+}
+
 async function buildWorkdayReport(env, workDate) {
   const rows = await env.DB.prepare(
     "SELECT s.status,p.id AS projectId,p.name AS project,s.placement,COUNT(*) AS total FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.scheduled_date=? GROUP BY s.status,p.id,p.name,s.placement ORDER BY p.name,s.placement,s.status"
@@ -1772,10 +1839,11 @@ export default {
       const jobs = await Promise.allSettled([
         env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
         generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
+        deliverWebPushReminders(env),
         cleanupExpiredUploads(env),
         closeWorkdayAutomatically(env, controller.scheduledTime || Date.now())
       ]);
-      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close"];
+      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "web-push-delivery", "expired-upload-cleanup", "automatic-workday-close"];
       const failures = jobs.flatMap((job, index) => job.status === "rejected"
         ? [{ job: names[index], error: String(job.reason).slice(0, 300) }]
         : []);
