@@ -18,6 +18,9 @@ database_id = "REPLACE_WITH_MEDIA_D1_DATABASE_ID"
 [vars]
 APP_ORIGIN = "https://REPLACE_WITH_PAGES_DOMAIN"
 COOKIE_SAMESITE = "Lax"
+# Set VAPID_PUBLIC_KEY to the base64url uncompressed P-256 public key (65 bytes).
+# Set VAPID_SUBJECT to a real mailto: contact or HTTPS URL.
+# Set VAPID_PRIVATE_KEY as an encrypted Worker Secret (32-byte P-256 scalar, base64url).
 
 # BOOTSTRAP_SECRET and RATE_LIMIT_SECRET must be encrypted Worker Secrets.
 # Do not configure R2. Media files are stored in the separate MEDIA D1 database.
