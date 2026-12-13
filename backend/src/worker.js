@@ -1669,7 +1669,7 @@ async function handle(request, env) {
     return response({
       ok: true, format: "matsuo-add-planner-backup-v1", exportedAt: new Date().toISOString(),
       timezone: "Europe/Moscow", tables, truncated,
-      warnings: ["Экспорт содержит данные D1 и метаданные файлов, но не бинарное содержимое объектов R2.", "Пароли, сессии, Telegram ID, Bot API токены и секреты в экспорт не включаются."]
+      warnings: ["Экспорт содержит данные D1 и метаданные файлов, но не бинарное содержимое файлов из отдельной базы MEDIA.", "Пароли, сессии, Telegram ID, Bot API токены и секреты в экспорт не включаются."]
     }, 200, { ...headers, "content-disposition": "attachment; filename=matsuo-add-planner-backup.json", "cache-control": "private, no-store" });
   }
 
