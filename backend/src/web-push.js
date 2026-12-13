@@ -40,7 +40,7 @@ function base64UrlJson(value) {
 async function createVapidAuthorization(endpoint, env) {
   const publicKey = decodeBase64Url(env.VAPID_PUBLIC_KEY || "");
   const privateKey = decodeBase64Url(env.VAPID_PRIVATE_KEY || "");
-  if (publicKey.byteLength !== 65 || publicKey[0] !== 4 || privateKey.byteLength !== 32) {
+  if (publicKey.byteLength !== 65 || publicKey[0] !== 4 || privateKey.byteLength !== 32 || !env.VAPID_SUBJECT) {
     throw new Error("VAPID_KEYS_INVALID");
   }
   const jwk = {
@@ -56,7 +56,7 @@ async function createVapidAuthorization(endpoint, env) {
   const claims = base64UrlJson({
     aud: audience,
     exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60,
-    sub: env.VAPID_SUBJECT || "mailto:admin@example.invalid"
+    sub: env.VAPID_SUBJECT
   });
   const unsigned = header + "." + claims;
   const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, encoder.encode(unsigned));
