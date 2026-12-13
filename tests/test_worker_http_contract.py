@@ -222,7 +222,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn('import { sendWebPush } from "./web-push.js"', source)
         self.assertIn("async function deliverWebPushReminders(env)", source)
         self.assertIn("deliverWebPushReminders(env)", source)
-        self.assertIn("sendWebPush(subscription", source)
+        self.assertIn("sendWebPush(device, payload, env)", source)
         self.assertIn("VAPID_PRIVATE_KEY", sender)
         self.assertIn("ECDH", sender)
         self.assertIn("AES-GCM", sender)
@@ -230,6 +230,12 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("ECDSA", sender)
         self.assertIn('result.status === 404 || result.status === 410', source)
         self.assertIn("DELETE FROM user_push_subscriptions WHERE id=?", source)
+        self.assertIn("push_reminder_deliveries", source)
+        self.assertIn("status='retry'", source)
+        self.assertIn("attempts >= 6", source)
+        migration = (ROOT / "backend" / "migrations" / "0011_push_delivery_attempts.sql").read_text(encoding="utf-8")
+        self.assertIn("UNIQUE(reminder_id, subscription_id)", migration)
+        self.assertIn("next_attempt_at", migration)
 
     def test_reminder_preferences_reschedule_or_cancel_daily_bundles(self):
         source = WORKER.read_text(encoding="utf-8")
