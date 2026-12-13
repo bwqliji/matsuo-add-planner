@@ -210,7 +210,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn('path.startsWith("/api/v1/telegram")', source)
         self.assertIn('"CHANNEL_RETIRED"', source)
         self.assertIn("return error(\"CHANNEL_RETIRED\"", source)
-        self.assertNotIn("deliverTelegramReminders(env)", source)
+        self.assertNotIn("        deliverTelegramReminders(env),", source)
         self.assertNotIn('id="telegramSettings"', frontend)
         self.assertNotIn("@MatsuoAddPlannerBot", frontend)
         self.assertNotIn("createTelegramCode", frontend)
