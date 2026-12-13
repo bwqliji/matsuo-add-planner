@@ -15,7 +15,7 @@
 | Напоминания | GET /api/v1/reminders; snooze; dismiss | Нужны миграции 0004/0005 и runtime-проверка |
 | Push-подписки | GET /api/v1/push/public-key; GET/POST/DELETE /api/v1/push/subscriptions | Интерфейс подписки устройства, CSRF, привязка к пользователю; нужна миграция 0010 и VAPID_PUBLIC_KEY |
 | Рабочий день, архив, отчёты | /api/v1/workdays; /archive; /statistics; /audit; /backup/export | Реализовано в исходниках; runtime-проверка впереди |
-| Планировщик и Telegram | scheduled handler; /api/v1/telegram/* | Telegram остаётся временным каналом до проверки Web Push |
+| Планировщик | scheduled handler | Telegram-доставка отключена; ожидает интеграции Web Push |
 
 ## Ещё не реализовано
 - Web Push sender: VAPID JWT, ECDH/HKDF/AES-GCM payload encryption, доставка и очистка просроченных endpoints.
@@ -37,7 +37,7 @@
 2. Создать изолированные test D1 и MEDIA D1; применить base schema и миграции 0002–0010 только к test DB.
 3. Развернуть тестовый Worker и проверить авторизацию, CSRF, права, календарь, материалы, отчёты и напоминания.
 4. Реализовать Web Push sender, настроить VAPID только в Worker, проверить доставку на Android.
-5. Только после end-to-end теста решить вопрос отключения Telegram.
+5. После end-to-end теста Web Push удалить оставшиеся legacy Telegram API, функции и таблицы отдельной миграцией.
 6. Переносить production только после резервной копии и подтверждения пользователя.
 
 Не применять тестовые миграции к рабочей базе и не удалять локальные данные браузера до подтверждённого импорта.
