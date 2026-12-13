@@ -345,7 +345,11 @@ async function deliverWebPushReminders(env) {
     "LEFT JOIN user_reminder_preferences pref ON pref.user_id=r.user_id " +
     "WHERE COALESCE(pref.enabled,1)=1 AND r.status IN ('pending','snoozed') " +
     "AND r.sent_at IS NULL AND r.scheduled_at<=" + nowSql + " " +
-    "AND EXISTS (SELECT 1 FROM user_push_subscriptions ps WHERE ps.user_id=r.user_id) " +
+    "AND EXISTS (SELECT 1 FROM user_push_subscriptions ps WHERE ps.user_id=r.user_id AND (" +
+    "NOT EXISTS (SELECT 1 FROM push_reminder_deliveries d WHERE d.reminder_id=r.id AND d.subscription_id=ps.id) " +
+    "OR EXISTS (SELECT 1 FROM push_reminder_deliveries d WHERE d.reminder_id=r.id AND d.subscription_id=ps.id AND " +
+    "(d.status='pending' OR (d.status='retry' AND d.next_attempt_at<=" + nowSql + ") OR " +
+    "(d.status='sending' AND d.updated_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes')))))) " +
     "ORDER BY r.scheduled_at LIMIT 50"
   ).all();
   let sent = 0, failed = 0, expired = 0, retried = 0;
