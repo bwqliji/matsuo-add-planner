@@ -15,8 +15,8 @@ Updated: 2026-12-13
 
 ## Push sender implementation and remaining verification
 - Worker code now implements Web Push payload encryption (P-256 ECDH, HKDF-SHA-256 and AES-128-GCM), VAPID ES256 authorization and delivery from the minute Cron.
-- Expired subscription endpoints returning HTTP 404/410 are removed. Reminders are claimed before sending to avoid concurrent duplicate sends. Temporary delivery failures leave the reminder eligible for retry.
-- A successful provider response means the push service accepted the message; it does not prove that Android displayed it. Runtime delivery, multi-device partial failures and retry behavior still need verification.
+- Migration 0011 adds a durable delivery ledger per reminder and device. Each device is claimed independently; a device that accepted the push is not sent a duplicate while another device retries.\n- Temporary failures retry after 2, 5, 15, 30 and 60 minutes, up to six attempts. HTTP 404/410 marks that device expired and removes its subscription. Completed devices are not resent.
+- A successful provider response means the push service accepted the message; it does not prove that Android displayed it. Runtime delivery, provider compatibility and Android display behavior still need verification.
 - Generate a matching VAPID P-256 key pair. Keep the 32-byte private scalar only as a Cloudflare Worker Secret; expose the 65-byte uncompressed public key as a Worker variable. Both values are base64url without padding. Set `VAPID_SUBJECT` to a real `mailto:` contact or HTTPS URL. Never commit keys to the repository.
 - Test on a real Android device with the PWA installed, including locked screen, app closed, permission revoked, logout and offline/reconnect scenarios.
 - The Telegram UI and scheduled delivery have been retired. Legacy Telegram API routes return HTTP 410. Old helper code and tables remain unused temporarily to avoid destructive data removal before the Web Push replacement is verified.
@@ -26,7 +26,7 @@ Updated: 2026-12-13
 - GET /api/v1/push/subscriptions — reports the signed-in user's registered device count.
 - POST /api/v1/push/subscriptions — stores a subscription for the signed-in user; requires CSRF and a configured public key.
 - DELETE /api/v1/push/subscriptions — removes the specified endpoint for the signed-in user; requires CSRF.
-- D1 migration: backend/migrations/0010_web_push_subscriptions.sql.
+- D1 migrations: `backend/migrations/0010_web_push_subscriptions.sql` and `backend/migrations/0011_push_delivery_attempts.sql`.
 
 ## Security requirements
 - Publish only over HTTPS on the official Cloudflare Pages/custom domain.
@@ -37,4 +37,4 @@ Updated: 2026-12-13
 - Do not claim that any software is absolutely virus-proof. Reduce risk through trusted HTTPS delivery, controlled dependencies, updates, and security testing.
 
 ## Deployment status
-The PWA, subscription management and Web Push sender code are committed but not deployed or verified on a real device. VAPID keys are not configured and Android push delivery is not operational. Do not tell users that phone push notifications are already working.
+The installable PWA and its backend are the application itself; a separate public marketing website is not planned. Cloudflare Pages will only host the installable app shell over HTTPS, while the Worker and D1 provide the backend. The PWA, subscription management and Web Push sender code are committed but not deployed or verified on a real device. VAPID keys are not configured and Android push delivery is not operational. Do not tell users that phone push notifications are already working.
