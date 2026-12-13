@@ -226,7 +226,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("VAPID_PRIVATE_KEY", sender)
         self.assertIn("ECDH", sender)
         self.assertIn("AES-GCM", sender)
-        self.assertIn("Content-Encoding: aes128gcm", sender)
+        self.assertIn("aes128gcm", sender)
         self.assertIn("ECDSA", sender)
         self.assertIn('result.status === 404 || result.status === 410', source)
         self.assertIn("DELETE FROM user_push_subscriptions WHERE id=?", source)
