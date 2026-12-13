@@ -19,7 +19,7 @@ The current work stores device subscriptions; it does not yet send Web Push mess
 2. Implement Web Push payload encryption (ECDH, HKDF and AES-GCM) and VAPID authorization in the Worker.
 3. Add delivery from the reminder Cron, including expired/invalid endpoint cleanup, safe retry behavior and idempotent reminder claiming.
 4. Test on a real Android device with the PWA installed, including locked screen, app closed, snooze, logout, revoked permission, and offline/reconnect scenarios.
-5. The Telegram UI and scheduled delivery have been retired. Legacy API handlers and tables remain dormant temporarily to avoid destructive data removal before the Web Push replacement is verified.
+5. The Telegram UI and scheduled delivery have been retired. Legacy Telegram API routes return HTTP 410. Old helper code and tables remain unused temporarily to avoid destructive data removal before the Web Push replacement is verified.
 
 ## API
 - GET /api/v1/push/public-key — reports whether the public VAPID key is configured and returns it when valid.
