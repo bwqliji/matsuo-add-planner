@@ -8,7 +8,7 @@ Updated: 2026-12-10
 - Service worker registration and an install button shown only when the browser exposes the install prompt.
 - Service worker caches only the public application shell. Requests under /api/ are never cached; authenticated API responses and user data remain network-only.
 - Push event and notification-click handlers are present in the service worker.
-- A per-device notification settings panel is present in the signed-in app. It checks browser support, requests permission only after a user action, creates a PushSubscription, and supports disabling the subscription on this device.
+- A per-device notification settings panel is present in the signed-in app. It checks browser support, requests permission only after a user action, creates a PushSubscription, and supports disabling the subscription on this device. The former Telegram settings panel is removed.
 - Worker endpoints expose the configured VAPID public key and manage authenticated per-user subscriptions with CSRF protection.
 - Migration 0010 adds a private D1 table for endpoint and encryption-key material. The subscription table is not included in public exports.
 - Baseline Cloudflare Pages security headers: MIME sniffing protection, frame denial, strict referrer policy, restrictive unused-device permissions, HSTS, and no-cache for the service worker/manifest.
@@ -19,7 +19,7 @@ The current work stores device subscriptions; it does not yet send Web Push mess
 2. Implement Web Push payload encryption (ECDH, HKDF and AES-GCM) and VAPID authorization in the Worker.
 3. Add delivery from the reminder Cron, including expired/invalid endpoint cleanup, safe retry behavior and idempotent reminder claiming.
 4. Test on a real Android device with the PWA installed, including locked screen, app closed, snooze, logout, revoked permission, and offline/reconnect scenarios.
-5. Only after end-to-end push delivery is verified should the Telegram delivery path be retired.
+5. The Telegram UI and scheduled delivery have been retired. Legacy API handlers and tables remain dormant temporarily to avoid destructive data removal before the Web Push replacement is verified.
 
 ## API
 - GET /api/v1/push/public-key — reports whether the public VAPID key is configured and returns it when valid.
