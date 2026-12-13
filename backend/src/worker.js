@@ -556,8 +556,12 @@ async function handle(request, env) {
   if (path === "/api/v1/push/subscriptions" && method === "GET") {
     const auth = await requireUser(request, env, headers);
     if (auth.response) return auth.response;
-    const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM user_push_subscriptions WHERE user_id=?").bind(auth.user.id).first();
-    return response({ ok: true, subscribed: (row?.count || 0) > 0, devices: row?.count || 0 }, 200, headers);
+    const endpoint = url.searchParams.get("endpoint") || "";
+    const [row, currentDevice] = await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS count FROM user_push_subscriptions WHERE user_id=?").bind(auth.user.id).first(),
+      endpoint ? env.DB.prepare("SELECT 1 AS found FROM user_push_subscriptions WHERE user_id=? AND endpoint=?").bind(auth.user.id, endpoint).first() : Promise.resolve(null)
+    ]);
+    return response({ ok: true, subscribed: (row?.count || 0) > 0, currentDeviceSubscribed: !!currentDevice, devices: row?.count || 0 }, 200, headers);
   }
   if (path === "/api/v1/push/subscriptions" && method === "POST") {
     const auth = await requireUser(request, env, headers);
