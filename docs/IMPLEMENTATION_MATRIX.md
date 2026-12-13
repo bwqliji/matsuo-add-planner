@@ -15,7 +15,7 @@
 | Напоминания | GET /api/v1/reminders; snooze; dismiss | Нужны миграции 0004/0005 и runtime-проверка |
 | Push-подписки | GET /api/v1/push/public-key; GET/POST/DELETE /api/v1/push/subscriptions | Интерфейс подписки устройства, CSRF, привязка к пользователю; нужна миграция 0010 и VAPID_PUBLIC_KEY |
 | Рабочий день, архив, отчёты | /api/v1/workdays; /archive; /statistics; /audit; /backup/export | Реализовано в исходниках; runtime-проверка впереди |
-| Планировщик | scheduled handler | Telegram-доставка отключена; ожидает интеграции Web Push |
+| Уведомления | push subscriptions; `/api/v1/telegram/*` → HTTP 410 | Telegram-интерфейс, API и Cron-доставка отключены; ожидает интеграции Web Push |
 
 ## Ещё не реализовано
 - Web Push sender: VAPID JWT, ECDH/HKDF/AES-GCM payload encryption, доставка и очистка просроченных endpoints.
