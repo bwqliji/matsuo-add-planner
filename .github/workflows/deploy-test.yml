@@ -23,8 +23,6 @@ jobs:
       APP_ORIGIN_TEST: ${{ vars.APP_ORIGIN_TEST }}
       BOOTSTRAP_SECRET: ${{ secrets.BOOTSTRAP_SECRET }}
       RATE_LIMIT_SECRET: ${{ secrets.RATE_LIMIT_SECRET }}
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
       ENABLE_CRON: ${{ inputs.enable_cron }}
     steps:
       - name: Checkout
@@ -67,7 +65,7 @@ jobs:
         run: wrangler d1 execute matsuo-add-planner-test --remote --file=backend/test-base-schema.sql --config backend/wrangler.test.toml
       - name: Initialize isolated test media D1 schema
         run: wrangler d1 execute matsuo-add-planner-media-test --remote --file=backend/media-schema.sql --config backend/wrangler.test.toml
-      - name: Apply migrations 0002–0010 to test D1
+      - name: Apply migrations 0002–0011 to test D1
         run: wrangler d1 migrations apply matsuo-add-planner-test --remote --config backend/wrangler.test.toml
       - name: Deploy isolated test Worker
         run: wrangler deploy --config backend/wrangler.test.toml
@@ -84,8 +82,3 @@ jobs:
           set -euo pipefail
           printf '%s' "$BOOTSTRAP_SECRET" | wrangler secret put BOOTSTRAP_SECRET --config backend/wrangler.test.toml
           printf '%s' "$RATE_LIMIT_SECRET" | wrangler secret put RATE_LIMIT_SECRET --config backend/wrangler.test.toml
-      - name: Set optional Telegram Worker Secrets
-        if: env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_WEBHOOK_SECRET != ''
-        run: |
-          printf '%s' "$TELEGRAM_BOT_TOKEN" | wrangler secret put TELEGRAM_BOT_TOKEN --config backend/wrangler.test.toml
-          printf '%s' "$TELEGRAM_WEBHOOK_SECRET" | wrangler secret put TELEGRAM_WEBHOOK_SECRET --config backend/wrangler.test.toml
