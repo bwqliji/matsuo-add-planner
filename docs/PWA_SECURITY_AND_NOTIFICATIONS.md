@@ -1,6 +1,6 @@
 # MATSUO PWA: installation, security and push notifications
 
-Updated: 2026-12-10
+Updated: 2026-12-13
 
 ## Implemented in the PWA foundation
 - Web app manifest with standalone display, Russian metadata and graphite, dark-wine and antique-gold Japanese heritage brand colors.
@@ -13,13 +13,13 @@ Updated: 2026-12-10
 - Migration 0010 adds a private D1 table for endpoint and encryption-key material. The subscription table is not included in public exports.
 - Baseline Cloudflare Pages security headers: MIME sniffing protection, frame denial, strict referrer policy, restrictive unused-device permissions, HSTS, and no-cache for the service worker/manifest.
 
-## Important: push delivery is not complete yet
-The current work stores device subscriptions; it does not yet send Web Push messages. A working notification channel still requires:
-1. Generate a VAPID key pair. Keep the private key only as a Cloudflare Worker Secret; expose the public key as a Worker variable. Never commit either key to the repository.
-2. Implement Web Push payload encryption (ECDH, HKDF and AES-GCM) and VAPID authorization in the Worker.
-3. Add delivery from the reminder Cron, including expired/invalid endpoint cleanup, safe retry behavior and idempotent reminder claiming.
-4. Test on a real Android device with the PWA installed, including locked screen, app closed, snooze, logout, revoked permission, and offline/reconnect scenarios.
-5. The Telegram UI and scheduled delivery have been retired. Legacy Telegram API routes return HTTP 410. Old helper code and tables remain unused temporarily to avoid destructive data removal before the Web Push replacement is verified.
+## Push sender implementation and remaining verification
+- Worker code now implements Web Push payload encryption (P-256 ECDH, HKDF-SHA-256 and AES-128-GCM), VAPID ES256 authorization and delivery from the minute Cron.
+- Expired subscription endpoints returning HTTP 404/410 are removed. Reminders are claimed before sending to avoid concurrent duplicate sends. Temporary delivery failures leave the reminder eligible for retry.
+- A successful provider response means the push service accepted the message; it does not prove that Android displayed it. Runtime delivery, multi-device partial failures and retry behavior still need verification.
+- Generate a matching VAPID P-256 key pair. Keep the 32-byte private scalar only as a Cloudflare Worker Secret; expose the 65-byte uncompressed public key as a Worker variable. Both values are base64url without padding. Set `VAPID_SUBJECT` to a real `mailto:` contact or HTTPS URL. Never commit keys to the repository.
+- Test on a real Android device with the PWA installed, including locked screen, app closed, permission revoked, logout and offline/reconnect scenarios.
+- The Telegram UI and scheduled delivery have been retired. Legacy Telegram API routes return HTTP 410. Old helper code and tables remain unused temporarily to avoid destructive data removal before the Web Push replacement is verified.
 
 ## API
 - GET /api/v1/push/public-key — reports whether the public VAPID key is configured and returns it when valid.
@@ -37,4 +37,4 @@ The current work stores device subscriptions; it does not yet send Web Push mess
 - Do not claim that any software is absolutely virus-proof. Reduce risk through trusted HTTPS delivery, controlled dependencies, updates, and security testing.
 
 ## Deployment status
-The PWA and subscription-management foundation are committed but not deployed or verified on a real device. VAPID keys are not configured, Web Push sending is not implemented, and Android push delivery is not operational. Do not tell users that phone push notifications are already working.
+The PWA, subscription management and Web Push sender code are committed but not deployed or verified on a real device. VAPID keys are not configured and Android push delivery is not operational. Do not tell users that phone push notifications are already working.
