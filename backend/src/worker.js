@@ -1772,11 +1772,9 @@ export default {
         env.DB.prepare("DELETE FROM login_rate_limits WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(),
         generateDailyReminderBundles(env, controller.scheduledTime || Date.now()),
         cleanupExpiredUploads(env),
-        closeWorkdayAutomatically(env, controller.scheduledTime || Date.now()),
-        deliverTelegramReminders(env),
-        cleanupExpiredTelegramTokens(env)
+        closeWorkdayAutomatically(env, controller.scheduledTime || Date.now())
       ]);
-      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close", "telegram-reminder-delivery", "telegram-token-cleanup"];
+      const names = ["login-rate-limit-cleanup", "daily-reminder-generation", "expired-upload-cleanup", "automatic-workday-close"];
       const failures = jobs.flatMap((job, index) => job.status === "rejected"
         ? [{ job: names[index], error: String(job.reason).slice(0, 300) }]
         : []);
