@@ -216,6 +216,21 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertNotIn("createTelegramCode", frontend)
         self.assertNotIn("loadTelegramSettings", frontend)
 
+    def test_web_push_sender_and_cron_delivery_are_wired(self):
+        source = WORKER.read_text(encoding="utf-8")
+        sender = (ROOT / "backend" / "src" / "web-push.js").read_text(encoding="utf-8")
+        self.assertIn('import { sendWebPush } from "./web-push.js"', source)
+        self.assertIn("async function deliverWebPushReminders(env)", source)
+        self.assertIn("deliverWebPushReminders(env)", source)
+        self.assertIn("sendWebPush(subscription", source)
+        self.assertIn("VAPID_PRIVATE_KEY", sender)
+        self.assertIn("ECDH", sender)
+        self.assertIn("AES-GCM", sender)
+        self.assertIn("Content-Encoding: aes128gcm", sender)
+        self.assertIn("ECDSA", sender)
+        self.assertIn('result.status === 404 || result.status === 410', source)
+        self.assertIn("DELETE FROM user_push_subscriptions WHERE id=?", source)
+
     def test_reminder_preferences_reschedule_or_cancel_daily_bundles(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn("scheduled_at=strftime('%Y-%m-%dT%H:%M:%fZ',bundle_date || 'T' || ? || ':00','-3 hours')", source)
