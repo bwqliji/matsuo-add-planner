@@ -204,34 +204,17 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("apiRequest('/audit?from='", frontend)
         self.assertIn("id=\"reportingPanel\"", frontend)
 
-    def test_telegram_linking_webhook_and_personal_delivery(self):
+    def test_telegram_channel_is_retired(self):
         source = WORKER.read_text(encoding="utf-8")
-        for marker in (
-            'path === "/api/v1/telegram/webhook" && method === "POST"',
-            'path === "/api/v1/telegram/me" && method === "GET"',
-            'path === "/api/v1/telegram/link-token" && method === "POST"',
-            'path === "/api/v1/telegram/me" && method === "DELETE"',
-            'path === "/api/v1/telegram/webhook/register" && method === "POST"',
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, source)
-        self.assertIn("X-Telegram-Bot-Api-Secret-Token", source)
-        self.assertIn("used_at IS NULL", source)
-        self.assertIn("async function deliverTelegramReminders", source)
-        self.assertIn("sendTelegramMessage(env, reminder.telegram_id", source)
-        self.assertIn("sent_at=NULL", source)
-        self.assertIn('callback_data: "reminder_snooze:" + reminder.id + ":5"', source)
-        self.assertIn('callback_data: "reminder_snooze:" + reminder.id + ":15"', source)
-        self.assertIn('callback_data: "reminder_snooze:" + reminder.id + ":30"', source)
-        self.assertIn('callback_data: "reminder_snooze:" + reminder.id + ":60"', source)
-        self.assertIn('callback.data.match(/^reminder_snooze:', source)
-        self.assertIn('answerTelegramCallback(env, callback.id', source)
-        self.assertIn('clearTelegramReminderButtons(env, chatId', source)
         frontend = FRONTEND.read_text(encoding="utf-8")
-        self.assertIn("id=\"telegramSettings\"", frontend)
-        self.assertIn("@MatsuoAddPlannerBot", frontend)
-        self.assertIn("createTelegramCode", frontend)
-        self.assertIn("registerTelegramWebhook", frontend)
+        self.assertIn('path.startsWith("/api/v1/telegram")', source)
+        self.assertIn('"CHANNEL_RETIRED"', source)
+        self.assertIn("return error(\"CHANNEL_RETIRED\"", source)
+        self.assertNotIn("deliverTelegramReminders(env)", source)
+        self.assertNotIn('id="telegramSettings"', frontend)
+        self.assertNotIn("@MatsuoAddPlannerBot", frontend)
+        self.assertNotIn("createTelegramCode", frontend)
+        self.assertNotIn("loadTelegramSettings", frontend)
 
     def test_reminder_preferences_reschedule_or_cancel_daily_bundles(self):
         source = WORKER.read_text(encoding="utf-8")
