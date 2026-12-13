@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../backend/src/worker.js", import.meta.url), "utf8");
-const instrumented = worker.replace(
+const workerWithoutImports = worker.replace(/^import \\{ sendWebPush \\} from "\\.\\/web-push\\.js";\\n/m, "");
+const instrumented = workerWithoutImports.replace(
   "export default {",
   "export { ROTATION_TEMPLATE, rotationDayIndex };\nexport default {"
 );
