@@ -237,7 +237,7 @@ html{scroll-behavior:smooth;scroll-padding-top:18px}
 <section class="reporting-panel" id="reportingPanel" hidden>
  <div class="reporting-head"><div class="eyebrow">REPORTS / HISTORY</div><h2>Статистика и история</h2></div>
  <div class="reporting-content">
-  <div class="report-controls"><button id="backupExportButton" type="button" hidden>Скачать резервную копию данных</button><span class="reminder-state">Файлы из R2 в JSON-экспорт не входят.</span></div>
+  <div class="report-controls"><button id="backupExportButton" type="button" hidden>Скачать резервную копию данных</button><span class="reminder-state">Файлы из отдельного хранилища MEDIA в JSON-экспорт не входят.</span></div>
   <div class="report-controls" id="statisticsControls"><label>Месяц статистики<input id="statsMonth" type="month"></label><button class="primary" id="refreshStatistics" type="button">Обновить статистику</button></div>
   <div class="report-grid" id="statisticsGrid">
    <div class="report-box"><h3>По проектам</h3><div id="statsProjects" class="reminder-empty">Нет данных</div></div>
@@ -591,7 +591,7 @@ $('#backupExportButton').addEventListener('click',async()=>{
   const url=URL.createObjectURL(blob),anchor=document.createElement('a');
   anchor.href=url;anchor.download='matsuo-add-planner-backup-'+keyDate(new Date())+'.json';
   document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url);
-  toast(backup.truncated?.length?'Экспорт скачан, но часть таблиц превысила лимит 5000 строк.':'Резервная копия данных скачана. Файлы R2 нужно сохранять отдельно.');
+  toast(backup.truncated?.length?'Экспорт скачан, но часть таблиц превысила лимит 5000 строк.':'Резервная копия данных скачана. Файлы из MEDIA нужно сохранять отдельно.');
  }catch(error){toast(error.message)}
  finally{button.disabled=false}
 });
@@ -720,7 +720,7 @@ async function uploadServerFile(file,fileName='',fileType=''){
  const started=await apiRequest('/files',{method:'POST',body:JSON.stringify({fileName:name,contentType,size:file.size})});
  const response=await fetch(started.uploadUrl,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':contentType,'X-CSRF-Token':csrfToken},body:file});
  let result={};try{result=await response.json()}catch(error){}
- if(!response.ok)throw new Error(result?.error?.message||'Не удалось загрузить файл в R2');
+ if(!response.ok)throw new Error(result?.error?.message||'Не удалось загрузить файл в хранилище MEDIA');
  return result.fileId;
 }
 function renderLocalImportPanel(){
