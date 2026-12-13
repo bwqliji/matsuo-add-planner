@@ -292,3 +292,22 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("apiRequest('/archive?from='", frontend)
         self.assertIn('id="archiveSection"', frontend)
 
+
+    def test_isolated_deploy_applies_all_push_migrations_without_telegram_secrets(self):
+        workflow = (ROOT / ".github" / "workflows" / "deploy-test.yml").read_text(encoding="utf-8")
+        self.assertIn("Apply migrations 0002–0011 to test D1", workflow)
+        self.assertNotIn("TELEGRAM_BOT_TOKEN", workflow)
+        self.assertNotIn("TELEGRAM_WEBHOOK_SECRET", workflow)
+        migrations = sorted((ROOT / "backend" / "migrations").glob("*.sql"))
+        self.assertEqual([path.name for path in migrations], [
+            "0002_workday_files_history.sql",
+            "0003_login_rate_limits.sql",
+            "0004_reminder_preferences.sql",
+            "0005_grouped_daily_reminders.sql",
+            "0006_material_dates.sql",
+            "0007_telegram_linking.sql",
+            "0008_schedule_slot_order.sql",
+            "0009_workday_mailing_marks.sql",
+            "0010_web_push_subscriptions.sql",
+            "0011_push_delivery_attempts.sql",
+        ])
