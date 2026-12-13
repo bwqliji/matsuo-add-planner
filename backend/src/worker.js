@@ -335,71 +335,149 @@ async function deliverTelegramReminders(env) {
   return { sent, failed };
 }
 async function deliverWebPushReminders(env) {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return { sent: 0, skipped: "vapid-not-configured" };
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_SUBJECT) {
+    return { sent: 0, skipped: "vapid-not-configured" };
+  }
+  const nowSql = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
   const due = await env.DB.prepare(
-    "SELECT r.id,r.user_id,r.schedule_item_id,r.scheduled_at,u.display_name AS userName FROM reminders r JOIN users u ON u.id=r.user_id AND u.is_active=1 LEFT JOIN user_reminder_preferences pref ON pref.user_id=r.user_id WHERE COALESCE(pref.enabled,1)=1 AND r.status IN ('pending','snoozed') AND (r.sent_at IS NULL OR (r.sent_at LIKE 'sending|%' AND substr(r.sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND r.scheduled_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND EXISTS (SELECT 1 FROM user_push_subscriptions ps WHERE ps.user_id=r.user_id) ORDER BY r.scheduled_at LIMIT 50"
+    "SELECT r.id,r.user_id,r.schedule_item_id,r.scheduled_at,u.display_name AS userName " +
+    "FROM reminders r JOIN users u ON u.id=r.user_id AND u.is_active=1 " +
+    "LEFT JOIN user_reminder_preferences pref ON pref.user_id=r.user_id " +
+    "WHERE COALESCE(pref.enabled,1)=1 AND r.status IN ('pending','snoozed') " +
+    "AND r.sent_at IS NULL AND r.scheduled_at<=" + nowSql + " " +
+    "AND EXISTS (SELECT 1 FROM user_push_subscriptions ps WHERE ps.user_id=r.user_id) " +
+    "ORDER BY r.scheduled_at LIMIT 50"
   ).all();
-  let sent = 0, failed = 0, expired = 0;
+  let sent = 0, failed = 0, expired = 0, retried = 0;
   for (const reminder of due.results || []) {
-    const claim = await env.DB.prepare(
-      "UPDATE reminders SET sent_at='sending|' || strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (sent_at IS NULL OR (sent_at LIKE 'sending|%' AND substr(sent_at,9)<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) AND status IN ('pending','snoozed')"
-    ).bind(reminder.id).run();
-    if (!claim.meta?.changes) continue;
     try {
-      let rows = await env.DB.prepare(
-        "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType FROM reminder_items ri JOIN schedule_items s ON s.id=ri.schedule_item_id JOIN projects p ON p.id=s.project_id WHERE ri.reminder_id=? AND s.status IN ('assigned','transferred') ORDER BY s.placement,p.name"
+      const rows = await env.DB.prepare(
+        "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType " +
+        "FROM reminder_items ri JOIN schedule_items s ON s.id=ri.schedule_item_id " +
+        "JOIN projects p ON p.id=s.project_id WHERE ri.reminder_id=? " +
+        "AND s.status IN ('assigned','transferred') ORDER BY s.placement,p.name"
       ).bind(reminder.id).all();
-      if (!(rows.results || []).length && reminder.schedule_item_id) {
-        rows = await env.DB.prepare(
-          "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.id=? AND s.status IN ('assigned','transferred')"
+      const items = rows.results || [];
+      if (!items.length && reminder.schedule_item_id) {
+        const fallback = await env.DB.prepare(
+          "SELECT s.scheduled_date AS date,p.name AS project,s.placement,s.material_type AS materialType " +
+          "FROM schedule_items s JOIN projects p ON p.id=s.project_id " +
+          "WHERE s.id=? AND s.status IN ('assigned','transferred')"
         ).bind(reminder.schedule_item_id).all();
+        items.push(...(fallback.results || []));
       }
-      if (!(rows.results || []).length) {
-        await env.DB.prepare("UPDATE reminders SET status='cancelled',sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
+      if (!items.length) {
+        await env.DB.prepare("UPDATE reminders SET status='cancelled' WHERE id=? AND sent_at IS NULL").bind(reminder.id).run();
         continue;
       }
-      const lines = rows.results.map(item =>
+
+      // Add one durable delivery record per registered device. A device that already
+      // accepted this reminder is never sent it again when another device needs retry.
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO push_reminder_deliveries(id,reminder_id,subscription_id,status) " +
+        "SELECT lower(hex(randomblob(16))),?,id,'pending' FROM user_push_subscriptions WHERE user_id=?"
+      ).bind(reminder.id, reminder.user_id).run();
+
+      const lines = items.map(item =>
         "• " + item.project + " — " + (item.placement === "story" ? "Stories" : "Лента") + " — " + item.materialType
       );
-      const reminderTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(reminder.scheduled_at));
-      const body = "Реклама сегодня · " + (rows.results[0].date || "сегодня") + " · " + reminderTime + " МСК\n" +
+      const reminderTime = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+      }).format(new Date(reminder.scheduled_at));
+      const body = "Реклама сегодня · " + (items[0].date || "сегодня") + " · " + reminderTime + " МСК\n" +
         "Ответственный: " + reminder.userName + "\n" + lines.join("\n") +
         "\nПосле публикации отметьте её в планере.";
-      const subscriptions = await env.DB.prepare(
-        "SELECT id,endpoint,p256dh,auth_key FROM user_push_subscriptions WHERE user_id=?"
-      ).bind(reminder.user_id).all();
-      let delivered = 0;
-      for (const subscription of subscriptions.results || []) {
-        const result = await sendWebPush(subscription, {
-          title: "MATSUO ADD PLANNER",
-          body: body.slice(0, 1800),
-          tag: "matsuo-reminder-" + reminder.id,
-          url: "/"
-        }, env);
-        if (result.status === 404 || result.status === 410) {
-          await env.DB.prepare("DELETE FROM user_push_subscriptions WHERE id=?").bind(subscription.id).run();
-          expired++;
-        } else if (result.ok) {
-          delivered++;
-        } else {
+      const payload = {
+        title: "MATSUO ADD PLANNER",
+        body: body.slice(0, 1800),
+        tag: "matsuo-reminder-" + reminder.id,
+        url: "/"
+      };
+
+      const pending = await env.DB.prepare(
+        "SELECT d.id AS deliveryId,d.subscription_id AS subscriptionId,s.id AS activeSubscriptionId," +
+        "s.endpoint,s.p256dh,s.auth_key,d.attempts " +
+        "FROM push_reminder_deliveries d LEFT JOIN user_push_subscriptions s ON s.id=d.subscription_id " +
+        "WHERE d.reminder_id=? AND (d.status='pending' OR " +
+        "(d.status='retry' AND d.next_attempt_at<=" + nowSql + ") OR " +
+        "(d.status='sending' AND d.updated_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))) " +
+        "ORDER BY d.created_at LIMIT 20"
+      ).bind(reminder.id).all();
+
+      for (const device of pending.results || []) {
+        if (!device.activeSubscriptionId) {
+          await env.DB.prepare(
+            "UPDATE push_reminder_deliveries SET status='expired',updated_at=" + nowSql + " WHERE id=?"
+          ).bind(device.deliveryId).run();
+          continue;
+        }
+        const claimed = await env.DB.prepare(
+          "UPDATE push_reminder_deliveries SET status='sending',updated_at=" + nowSql +
+          " WHERE id=? AND (status='pending' OR (status='retry' AND next_attempt_at<=" + nowSql + ") " +
+          "OR (status='sending' AND updated_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes')))"
+        ).bind(device.deliveryId).run();
+        if (!claimed.meta?.changes) continue;
+        try {
+          const result = await sendWebPush(device, payload, env);
+          if (result.status === 404 || result.status === 410) {
+            await env.DB.prepare(
+              "UPDATE push_reminder_deliveries SET status='expired',last_status=?,attempts=attempts+1,updated_at=" + nowSql + " WHERE id=?"
+            ).bind(result.status, device.deliveryId).run();
+            await env.DB.prepare("DELETE FROM user_push_subscriptions WHERE id=?").bind(device.subscriptionId).run();
+            expired++;
+          } else if (result.ok) {
+            await env.DB.prepare(
+              "UPDATE push_reminder_deliveries SET status='sent',last_status=?,attempts=attempts+1,delivered_at=" + nowSql + ",updated_at=" + nowSql + " WHERE id=?"
+            ).bind(result.status, device.deliveryId).run();
+            sent++;
+          } else {
+            const attempts = Number(device.attempts || 0) + 1;
+            const terminal = attempts >= 6;
+            const delayMinutes = [2, 5, 15, 30, 60][Math.min(attempts - 1, 4)];
+            await env.DB.prepare(
+              "UPDATE push_reminder_deliveries SET status=?,last_status=?,attempts=?,next_attempt_at=?," +
+              "last_error=?,updated_at=" + nowSql + " WHERE id=?"
+            ).bind(
+              terminal ? "failed" : "retry", result.status, attempts,
+              new Date(Date.now() + delayMinutes * 60000).toISOString(),
+              "Push provider returned HTTP " + result.status, device.deliveryId
+            ).run();
+            failed++;
+            if (!terminal) retried++;
+          }
+        } catch (sendError) {
+          const attempts = Number(device.attempts || 0) + 1;
+          const terminal = attempts >= 6;
+          const delayMinutes = [2, 5, 15, 30, 60][Math.min(attempts - 1, 4)];
+          await env.DB.prepare(
+            "UPDATE push_reminder_deliveries SET status=?,attempts=?,next_attempt_at=?,last_error=?,updated_at=" +
+            nowSql + " WHERE id=?"
+          ).bind(
+            terminal ? "failed" : "retry", attempts,
+            new Date(Date.now() + delayMinutes * 60000).toISOString(),
+            String(sendError).slice(0, 240), device.deliveryId
+          ).run();
           failed++;
+          if (!terminal) retried++;
         }
       }
-      if (delivered > 0) {
-        await env.DB.prepare("UPDATE reminders SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
-        sent++;
-      } else {
-        await env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
-        failed++;
+
+      const totals = await env.DB.prepare(
+        "SELECT COUNT(*) AS total,SUM(CASE WHEN status IN ('sent','expired','failed') THEN 1 ELSE 0 END) AS finished," +
+        "SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END) AS delivered " +
+        "FROM push_reminder_deliveries WHERE reminder_id=?"
+      ).bind(reminder.id).first();
+      if (totals && totals.total > 0 && totals.finished === totals.total && totals.delivered > 0) {
+        await env.DB.prepare(
+          "UPDATE reminders SET sent_at=" + nowSql + " WHERE id=? AND sent_at IS NULL"
+        ).bind(reminder.id).run();
       }
-    } catch (cause) {
-      await env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE id=? AND sent_at LIKE 'sending|%'").bind(reminder.id).run();
+    } catch (deliveryError) {
       failed++;
     }
   }
-  return { sent, failed, expired };
+  return { sent, failed, expired, retried };
 }
-
 async function buildWorkdayReport(env, workDate) {
   const rows = await env.DB.prepare(
     "SELECT s.status,p.id AS projectId,p.name AS project,s.placement,COUNT(*) AS total FROM schedule_items s JOIN projects p ON p.id=s.project_id WHERE s.scheduled_date=? GROUP BY s.status,p.id,p.name,s.placement ORDER BY p.name,s.placement,s.status"
