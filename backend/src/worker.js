@@ -462,6 +462,7 @@ async function handle(request, env) {
     return new Response(null, { status: 204, headers });
   }
   if (request.headers.has("Origin") && !headers["access-control-allow-origin"]) return error("ORIGIN_DENIED", "Источник запроса не разрешён", 403);
+  if (path.startsWith("/api/v1/telegram")) return error("CHANNEL_RETIRED", "Telegram больше не поддерживается. Используйте уведомления приложения.", 410, headers);
   if (path === "/api/health" && method === "GET") {
     const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
     return response({ ok: true, service: "MATSUO ADD PLANNER API", database: "connected", initialized: row.count > 0 }, 200, headers);
