@@ -242,7 +242,7 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("DELETE FROM push_reminder_deliveries WHERE reminder_id=? AND changes()=1", source)
         self.assertIn("DELETE FROM push_reminder_deliveries WHERE reminder_id IN (SELECT id FROM reminders WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed')) AND changes()=1", source)
         snooze_start = source.index("const batch = await env.DB.batch([", source.index("const reminderActionMatch"))
-        snooze_end = source.index("\\n    ]);", snooze_start)
+        snooze_end = source.index("\n    ]);", snooze_start)
         snooze_block = source[snooze_start:snooze_end]
         self.assertIn("DELETE FROM push_reminder_deliveries", snooze_block)
 
