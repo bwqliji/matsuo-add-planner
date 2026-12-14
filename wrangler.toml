@@ -1,0 +1,10 @@
+# Cloudflare Pages configuration. The Pages project is the installable PWA shell.
+name = "matsuo-add-planner"
+pages_build_output_dir = "./web"
+compatibility_date = "2026-12-15"
+compatibility_flags = ["nodejs_compat"]
+
+# The Pages Function at functions/api/[[path]].js forwards /api/* to the API Worker.
+[[services]]
+binding = "API"
+service = "matsuo-add-planner-api"
