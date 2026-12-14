@@ -1892,8 +1892,8 @@ async function handle(request, env) {
         const [placement, projectId, materialType] = plan[slotOrder];
         statements.push(env.DB.prepare(
           "INSERT OR IGNORE INTO schedule_items(id,calendar_id,scheduled_date,placement,slot_order,project_id,material_type,status,created_by) " +
-          "SELECT ?,c.id,?,?,?,?,?, 'planned',? FROM calendars c WHERE c.month_key=? AND NOT EXISTS (SELECT 1 FROM schedule_items locked WHERE locked.scheduled_date=? AND (locked.assignment_locked=1 OR locked.manually_confirmed=1))"
-        ).bind(id(), date, placement, slotOrder, projectId, materialType, auth.user.id, monthKey, date));
+          "SELECT ?,c.id,?,?,?,?,?, 'planned',? FROM calendars c WHERE c.month_key=? AND NOT EXISTS (SELECT 1 FROM schedule_items locked WHERE locked.scheduled_date=? AND locked.slot_order=? AND (locked.assignment_locked=1 OR locked.manually_confirmed=1))"
+        ).bind(id(), date, placement, slotOrder, projectId, materialType, auth.user.id, monthKey, date, slotOrder));
       }
     }
     statements.push(env.DB.prepare(
