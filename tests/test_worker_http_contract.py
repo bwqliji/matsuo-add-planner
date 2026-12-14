@@ -264,6 +264,12 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("LEFT JOIN user_reminder_preferences pref ON pref.user_id=r.user_id WHERE COALESCE(pref.enabled,1)=1", source)
         self.assertIn("UPDATE reminders SET sent_at=NULL WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed') AND changes()=1", source)
 
+    def test_pages_configuration_declares_the_api_service_binding(self):
+        config = tomllib.loads((ROOT / "wrangler.toml").read_text(encoding="utf-8"))
+        self.assertEqual(config["name"], "matsuo-add-planner")
+        self.assertEqual(config["pages_build_output_dir"], "./web")
+        self.assertEqual(config["services"], [{"binding": "API", "service": "matsuo-add-planner-api"}])
+
     def test_worker_configuration_template_has_relative_entrypoint_and_bindings(self):
         config = tomllib.loads((ROOT / "backend" / "wrangler.toml.example").read_text(encoding="utf-8"))
         self.assertEqual(config["main"], "src/worker.js")
