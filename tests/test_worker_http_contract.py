@@ -241,9 +241,10 @@ class WorkerHttpContractTests(unittest.TestCase):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn("DELETE FROM push_reminder_deliveries WHERE reminder_id=? AND changes()=1", source)
         self.assertIn("DELETE FROM push_reminder_deliveries WHERE reminder_id IN (SELECT id FROM reminders WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed')) AND changes()=1", source)
-        snooze_block = re.search(r"const batch = await env\\.DB\\.batch\\(\\[(.*?)\\n    \\]\\);", source, re.S)
-        self.assertIsNotNone(snooze_block)
-        self.assertIn("DELETE FROM push_reminder_deliveries", snooze_block.group(1))
+        snooze_start = source.index("const batch = await env.DB.batch([", source.index("const reminderActionMatch"))
+        snooze_end = source.index("\\n    ]);", snooze_start)
+        snooze_block = source[snooze_start:snooze_end]
+        self.assertIn("DELETE FROM push_reminder_deliveries", snooze_block)
 
     def test_reminder_preferences_reschedule_or_cancel_daily_bundles(self):
         source = WORKER.read_text(encoding="utf-8")
