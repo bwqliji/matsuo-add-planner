@@ -237,6 +237,14 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("UNIQUE(reminder_id, subscription_id)", migration)
         self.assertIn("next_attempt_at", migration)
 
+    def test_snoozing_and_daily_bundle_updates_reset_push_delivery_ledger(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn("DELETE FROM push_reminder_deliveries WHERE reminder_id=? AND changes()=1", source)
+        self.assertIn("DELETE FROM push_reminder_deliveries WHERE reminder_id IN (SELECT id FROM reminders WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed')) AND changes()=1", source)
+        snooze_block = re.search(r"const batch = await env\\.DB\\.batch\\(\\[(.*?)\\n    \\]\\);", source, re.S)
+        self.assertIsNotNone(snooze_block)
+        self.assertIn("DELETE FROM push_reminder_deliveries", snooze_block.group(1))
+
     def test_reminder_preferences_reschedule_or_cancel_daily_bundles(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn("scheduled_at=strftime('%Y-%m-%dT%H:%M:%fZ',bundle_date || 'T' || ? || ':00','-3 hours')", source)
