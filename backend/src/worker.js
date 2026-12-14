@@ -594,6 +594,11 @@ async function generateDailyReminderBundles(env, referenceTime = Date.now()) {
         env.DB.prepare("UPDATE reminders SET sent_at=NULL WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed') AND changes()=1")
           .bind(user.id, localDate)
       );
+      // A changed daily bundle must be delivered again so devices receive the updated task list.
+      statements.push(
+        env.DB.prepare("DELETE FROM push_reminder_deliveries WHERE reminder_id IN (SELECT id FROM reminders WHERE user_id=? AND reminder_type='ad_day' AND bundle_date=? AND status IN ('pending','snoozed')) AND changes()=1")
+          .bind(user.id, localDate)
+      );
     }
     await env.DB.batch(statements);
   }
@@ -855,7 +860,10 @@ async function handle(request, env) {
       env.DB.prepare("UPDATE reminders SET scheduled_at=?,status='pending',sent_at=NULL WHERE id=? AND user_id=? AND status IN ('pending','snoozed')")
         .bind(snoozeUntil, reminderId, auth.user.id),
       env.DB.prepare("INSERT INTO reminder_snoozes(id,reminder_id,user_id,snooze_until) SELECT ?,?,?,? WHERE changes()=1")
-        .bind(id(), reminderId, auth.user.id, snoozeUntil)
+        .bind(id(), reminderId, auth.user.id, snoozeUntil),
+      // Snoozing creates a new delivery cycle; otherwise already-sent device ledger rows suppress the push.
+      env.DB.prepare("DELETE FROM push_reminder_deliveries WHERE reminder_id=? AND changes()=1")
+        .bind(reminderId)
     ]);
     if (!batch[0] || !batch[0].meta || batch[0].meta.changes !== 1) return error("REMINDER_CLOSED", "Напоминание уже закрыто", 409, headers);
     await audit(env.DB, auth.user.id, "reminder.snooze", "reminder", reminderId, { snoozeUntil });
