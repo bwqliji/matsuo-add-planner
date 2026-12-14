@@ -471,10 +471,11 @@ async function deliverWebPushReminders(env) {
         "SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END) AS delivered " +
         "FROM push_reminder_deliveries WHERE reminder_id=?"
       ).bind(reminder.id).first();
-      if (totals && totals.total > 0 && totals.finished === totals.total && totals.delivered > 0) {
+      if (totals && totals.total > 0 && totals.finished === totals.total) {
+        // Close the reminder even if every device permanently rejected it; otherwise it stays visible forever.
         await env.DB.prepare(
-          "UPDATE reminders SET sent_at=" + nowSql + " WHERE id=? AND sent_at IS NULL"
-        ).bind(reminder.id).run();
+          "UPDATE reminders SET sent_at=" + nowSql + ",status=CASE WHEN ? > 0 THEN status ELSE 'failed' END WHERE id=? AND sent_at IS NULL"
+        ).bind(Number(totals.delivered || 0), reminder.id).run();
       }
     } catch (deliveryError) {
       failed++;
