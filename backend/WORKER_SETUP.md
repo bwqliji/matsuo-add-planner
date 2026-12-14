@@ -55,12 +55,12 @@ Worker Variables:
 
 ## Pages и same-origin API
 
-1. Разместить содержимое каталога web/ в Cloudflare Pages.
-2. Развернуть Worker с двумя D1 bindings.
-3. В Pages открыть Settings → Functions → Service bindings и добавить binding API, направленный на Worker.
-4. Pages Function functions/api/[[path]].js проксирует /api/* через этот binding.
-5. Задать в Worker точный APP_ORIGIN.
-6. Проверить /api/health, первоначальную настройку Owner, вход, календарь, напоминания и загрузку небольшого файла.
+1. Создать Cloudflare Pages project с именем matsuo-add-planner и подключить GitHub-репозиторий. Для статической публикации указать build output directory web; build command оставить пустой.
+2. Корневой wrangler.toml уже задаёт Pages output directory ./web и Service Binding API → matsuo-add-planner-api. Он является источником конфигурации Pages; отдельное ручное создание Service Binding в Dashboard не требуется при публикации с этим конфигом.
+3. Развернуть Worker из backend/ с двумя D1 bindings DB и MEDIA.
+4. В Worker задать APP_ORIGIN точно как HTTPS origin Pages (по умолчанию https://matsuo-add-planner.pages.dev; если Pages выдаст другой домен или подключён custom domain, использовать именно его).
+5. Проверить /api/health, первоначальную настройку Owner, вход, календарь, напоминания и загрузку небольшого файла.
+6. После добавления/изменения wrangler.toml выполнить новое Pages deployment, чтобы привязка API вступила в силу.
 
 ## Локальные данные и перенос
 
