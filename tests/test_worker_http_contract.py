@@ -242,6 +242,11 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("UNIQUE(reminder_id, subscription_id)", migration)
         self.assertIn("next_attempt_at", migration)
 
+    def test_terminal_push_failures_close_the_reminder_instead_of_leaving_it_pending(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn("totals.finished === totals.total", source)
+        self.assertIn("status=CASE WHEN ? > 0 THEN status ELSE 'failed' END", source)
+
     def test_snoozing_and_daily_bundle_updates_reset_push_delivery_ledger(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn("DELETE FROM push_reminder_deliveries WHERE reminder_id=? AND changes()=1", source)
