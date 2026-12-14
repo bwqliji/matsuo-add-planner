@@ -9,6 +9,7 @@
 | Область | Реализация | Что ещё требуется |
 |---|---|---|
 | PWA | manifest, service worker, app icons, install UI, мобильная навигация, cache shell | HTTPS deployment и проверка установки на Android |
+| Pages config | корневой wrangler.toml: output ./web и Service Binding API → matsuo-add-planner-api | Создать Pages project и выполнить первый deployment |
 | Проверка и вход | GET /api/health; bootstrap, login, logout, me; cookie session, CSRF | Cloudflare runtime и проверка безопасной первичной настройки |
 | Календарь | GET calendar, generate, изменение назначения, защита ручных изменений | Проверить D1 и параллельные изменения на runtime |
 | Материалы и файлы | CRUD materials; upload/download/delete; отдельный binding MEDIA и хранение чанками | Проверить реальные лимиты D1, потоковую загрузку и восстановление после ошибки |
