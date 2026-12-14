@@ -53,6 +53,11 @@ class WorkerHttpContractTests(unittest.TestCase):
         self.assertIn("slot_order", source)
         self.assertIn("ORDER BY s.scheduled_date,s.placement,s.slot_order", source)
 
+    def test_manual_lock_protects_only_its_own_daily_slot(self):
+        source = WORKER.read_text(encoding="utf-8")
+        self.assertIn("locked.scheduled_date=? AND locked.slot_order=? AND (locked.assignment_locked=1 OR locked.manually_confirmed=1)", source)
+        self.assertIn(".bind(id(), date, placement, slotOrder, projectId, materialType, auth.user.id, monthKey, date, slotOrder)", source)
+
     def test_worker_rotation_matches_the_original_frontend_template(self):
         worker = WORKER.read_text(encoding="utf-8")
         frontend = FRONTEND.read_text(encoding="utf-8")
